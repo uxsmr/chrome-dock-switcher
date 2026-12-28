@@ -96,8 +96,7 @@ final class AccessibilityGuide: NSObject, NSWindowDelegate {
     func refresh(approved: Bool) {
         guard let panel else { return }
         guard !approved else {
-            panel.close()
-            self.panel = nil
+            close()
             return
         }
         guard let settings = NSWorkspace.shared.frontmostApplication,
@@ -122,6 +121,8 @@ final class AccessibilityGuide: NSObject, NSWindowDelegate {
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
+
+    func close() { panel?.close() }
 
     func windowWillClose(_ notification: Notification) {
         panel = nil

@@ -26,6 +26,14 @@ The public build uses ad-hoc signing. macOS may ask you to approve the app’s f
 
 To add a new profile, create it in Chrome and click **Update Dock Icons** in Chrome Dock. Uncheck a profile and apply again to remove its icon. Use the **Icon** menu to customize a launcher’s picture or badge.
 
+## Start at login
+
+Chrome Dock turns on **Start at login** the first time you successfully pin profiles. If macOS asks for approval,
+use **Open Login Items…** in the setup window. You can turn startup off with the same checkbox.
+
+After you sign in, Chrome Dock runs in the background. Your profile icons stay in the Dock. Open **Chrome Dock.app**
+from Applications whenever you want to change the selection, change startup settings, or quit.
+
 ## How it works
 
 The app uses one Accessibility grant to read and press entries in Chrome’s **Profiles** menu. Each Dock icon is a small launcher that sends the profile name to Chrome Dock. Profile settings and optional custom artwork stay on your Mac.

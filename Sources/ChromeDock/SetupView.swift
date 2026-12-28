@@ -3,6 +3,7 @@
 
 import AppKit
 import ApplicationServices
+import ServiceManagement
 import SwiftUI
 
 /// What a profile's icon shows on top of Chrome's icon (or its own background).
@@ -30,6 +31,7 @@ final class SetupModel: ObservableObject {
     @Published var status: String?
     @Published var working = false
     @Published var showingOverlay = false
+    @Published private(set) var loginStatus = LoginStartup.status
     private var timer: Timer?
     private let accessibilityGuide = AccessibilityGuide()
 
@@ -49,8 +51,35 @@ final class SetupModel: ObservableObject {
 
     init() {
         refresh()
+        if !Launchers.installed().isEmpty { status = configureLoginAfterSetup() }
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    func close() {
+        timer?.invalidate()
+        accessibilityGuide.close()
+    }
+
+    var startsAtLogin: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
+
+    func setStartsAtLogin(_ enabled: Bool) {
+        do {
+            try LoginStartup.setEnabled(enabled)
+        } catch {
+            status = "Couldn’t change startup: \(error.localizedDescription)"
+        }
+        loginStatus = LoginStartup.status
+    }
+
+    private func configureLoginAfterSetup() -> String? {
+        defer { loginStatus = LoginStartup.status }
+        do {
+            try LoginStartup.enableAfterSetup()
+            return nil
+        } catch {
+            return "Couldn’t enable startup: \(error.localizedDescription)"
         }
     }
 
@@ -64,6 +93,7 @@ final class SetupModel: ObservableObject {
     /// Profiles in Chrome's menu order, plus launchers whose profile is gone.
     func refresh() {
         trusted = AXIsProcessTrusted()
+        loginStatus = LoginStartup.status
         accessibilityGuide.refresh(approved: trusted)
         let chrome = Chrome.running
         chromeRunning = chrome != nil
@@ -196,6 +226,7 @@ final class SetupModel: ObservableObject {
             try DockPins.update(adding: created, removing: removed)
             if !created.isEmpty {
                 lines.append("\(created.count) profile icon\(created.count == 1 ? "" : "s") pinned to the Dock.")
+                if let error = configureLoginAfterSetup() { errors.append(error) }
             }
             if !removed.isEmpty { lines.append("\(removed.count) removed.") }
         } catch {
@@ -268,6 +299,15 @@ struct SetupView: View {
 
             if let status = model.status {
                 Text(status).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Toggle("Start at login", isOn: Binding(get: { model.startsAtLogin }, set: model.setStartsAtLogin))
+                if model.loginStatus == .requiresApproval {
+                    Button("Open Login Items…", action: LoginStartup.openSettings)
+                }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
             }
 
             HStack {

@@ -8,7 +8,7 @@ if (( ${version%%.*} < 13 )); then
     exit 1
 fi
 
-base=https://github.com/uxsmr/chrome-dock-switcher/releases/download/v1.1.0
+base=https://github.com/uxsmr/chrome-dock-switcher/releases/download/v1.1.1
 filename=Chrome-Dock-Setup.zip
 applications="$HOME/Applications"
 target="$applications/Chrome Dock.app"

@@ -1,17 +1,16 @@
 // Chrome Dock: one Dock icon per Chrome profile.
 //
-// Opened directly, Chrome Dock shows its setup window. Opened by a launcher through
-// chromedock-uxsmr://switch?profile=<name>, it presses that profile in Chrome's Profiles
-// menu and quits again (unless the setup window is open).
+// Opened directly, Chrome Dock shows setup. At login it stays in the background
+// and handles profile clicks through its URL scheme.
 
 import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
     private var model: SetupModel?
-    private var pendingSwitches = 0
+    private var skipInitialOpen = CommandLine.arguments.contains(ChromeDockBrand.backgroundArgument)
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let events = NSAppleEventManager.shared()
@@ -27,9 +26,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { pendingSwitches == 0 }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func windowWillClose(_ notification: Notification) {
+        model?.close()
+        model = nil
+        window = nil
+    }
 
     @objc private func handleOpen(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        if skipInitialOpen {
+            skipInitialOpen = false
+            return
+        }
         showWindow()
     }
 
@@ -40,7 +49,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let profile = components.queryItems?.first(where: { $0.name == "profile" })?.value, !profile.isEmpty
         else {
             log("ERROR: ignored URL \(event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue ?? "?")")
-            quitIfIdle()
             return
         }
         guard AXIsProcessTrusted() else {
@@ -48,7 +56,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showWindow()
             return
         }
-        pendingSwitches += 1
         Task {
             do {
                 try await Chrome.switchTo(profile)
@@ -60,23 +67,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.informativeText = "\(error.localizedDescription)\n\nDetails: ~/Library/Logs/Chrome Dock.log"
                 alert.runModal()
             }
-            pendingSwitches -= 1
-            quitIfIdle()
         }
     }
 
-    private func quitIfIdle() {
-        if pendingSwitches == 0 && window?.isVisible != true { NSApp.terminate(nil) }
-    }
-
     private func showWindow() {
-        NSApp.setActivationPolicy(.regular)
         if window == nil {
             let model = SetupModel()
             let window = NSWindow(contentViewController: NSHostingController(rootView: SetupView(model: model)))
             window.title = ChromeDockBrand.name
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             self.model = model
             self.window = window

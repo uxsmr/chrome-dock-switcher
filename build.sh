@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-version=1.1.0
+version=1.1.1
 bundle_id=io.github.uxsmr.chromedock
 identity=${SIGN_IDENTITY:--}
 architecture=$(uname -m)
@@ -17,7 +17,8 @@ mkdir -p build
 staging=$(mktemp -d "$PWD/build/.chrome-dock.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 app="$staging/Chrome Dock.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+login_app="$app/Contents/Library/LoginItems/Chrome Dock Login.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$login_app/Contents/MacOS"
 
 compile() {
     local target="$1" output="$2"
@@ -29,6 +30,7 @@ for arch in "${architectures[@]}"; do
     mkdir "$staging/$arch"
     compile "$arch" "$staging/$arch/ChromeDock" Sources/Shared/Brand.swift Sources/ChromeDock/*.swift
     compile "$arch" "$staging/$arch/launcher" Sources/Shared/Brand.swift Sources/Launcher/main.swift
+    compile "$arch" "$staging/$arch/ChromeDockLogin" Sources/Shared/Brand.swift Sources/LoginItem/main.swift
 done
 
 bundle_binary() {
@@ -45,6 +47,7 @@ bundle_binary() {
 
 bundle_binary ChromeDock "$app/Contents/MacOS/ChromeDock"
 bundle_binary launcher "$app/Contents/Resources/launcher"
+bundle_binary ChromeDockLogin "$login_app/Contents/MacOS/ChromeDockLogin"
 compile "$architecture" "$staging/iconset" Sources/Tools/iconset.swift
 "$staging/iconset" Resources/AppIcon.png "$staging/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$staging/AppIcon.iconset"
@@ -65,7 +68,19 @@ plutil -insert NSHighResolutionCapable -bool true "$plist"
 plutil -insert NSPrincipalClass -string NSApplication "$plist"
 plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName":"Chrome Dock switch","CFBundleURLSchemes":["chromedock-uxsmr"]}]' "$plist"
 
+login_plist="$login_app/Contents/Info.plist"
+plutil -create xml1 "$login_plist"
+plutil -insert CFBundleExecutable -string ChromeDockLogin "$login_plist"
+plutil -insert CFBundleIdentifier -string "$bundle_id.login" "$login_plist"
+plutil -insert CFBundleName -string 'Chrome Dock Login' "$login_plist"
+plutil -insert CFBundlePackageType -string APPL "$login_plist"
+plutil -insert CFBundleShortVersionString -string "$version" "$login_plist"
+plutil -insert CFBundleVersion -string "$version" "$login_plist"
+plutil -insert LSMinimumSystemVersion -string 13.0 "$login_plist"
+plutil -insert LSBackgroundOnly -bool true "$login_plist"
+
 codesign --force --sign "$identity" "$app/Contents/Resources/launcher"
+codesign --force --sign "$identity" --identifier "$bundle_id.login" "$login_app"
 codesign --force --sign "$identity" --identifier "$bundle_id" "$app"
 codesign --verify --deep --strict "$app"
 

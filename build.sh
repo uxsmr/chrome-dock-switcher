@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-version=1.1.2
+version=1.2.0
 bundle_id=io.github.uxsmr.chromedock
 identity=${SIGN_IDENTITY:--}
 architecture=$(uname -m)
@@ -28,7 +28,9 @@ compile() {
 
 for arch in "${architectures[@]}"; do
     mkdir "$staging/$arch"
-    compile "$arch" "$staging/$arch/ChromeDock" Sources/Shared/Brand.swift Sources/ChromeDock/*.swift
+    swift build -c release --arch "$arch" --disable-automatic-resolution --product ChromeDock
+    bin_dir=$(swift build -c release --arch "$arch" --show-bin-path)
+    cp "$bin_dir/ChromeDock" "$staging/$arch/ChromeDock"
     compile "$arch" "$staging/$arch/launcher" Sources/Shared/Brand.swift Sources/Launcher/main.swift
     compile "$arch" "$staging/$arch/ChromeDockLogin" Sources/Shared/Brand.swift Sources/LoginItem/main.swift
 done
@@ -48,6 +50,8 @@ bundle_binary() {
 bundle_binary ChromeDock "$app/Contents/MacOS/ChromeDock"
 bundle_binary launcher "$app/Contents/Resources/launcher"
 bundle_binary ChromeDockLogin "$login_app/Contents/MacOS/ChromeDockLogin"
+cp -R "$bin_dir/PermissionFlow_PermissionFlow.bundle" "$app/Contents/Resources/"
+cp .build/checkouts/permissionflow/LICENSE "$app/Contents/Resources/PermissionFlow-LICENSE.txt"
 compile "$architecture" "$staging/iconset" Sources/Tools/iconset.swift
 "$staging/iconset" Resources/AppIcon.png "$staging/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$staging/AppIcon.iconset"

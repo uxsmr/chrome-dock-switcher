@@ -20,11 +20,13 @@ The public build uses ad-hoc signing. macOS may ask you to approve the app’s f
 
 ## Choose profiles
 
-1. In Chrome Dock, click **Open Accessibility Settings…**.
-2. Drag the Chrome Dock icon from the guide into the list and turn on its switch. If Chrome Dock is already in the list, turn it on there. Use **Use System Prompt…** if you need macOS to show its permission prompt.
+1. In Chrome Dock, click **Open System Settings…**.
+2. Follow the guide to add Chrome Dock, then turn on its switch. If Chrome Dock is already listed, turn it on there. macOS may ask you to authenticate.
 3. With Chrome open, select the profiles you want and click **Create Dock Icons**. Chrome Dock pins the icons automatically. Rearrange them in the Dock if you wish.
 
-To add a new profile, create it in Chrome and click **Update Dock Icons** in Chrome Dock. Uncheck a profile and apply again to remove its icon. Use the **Icon** menu to customize a launcher’s picture or badge.
+To add a new profile, create it in Chrome and click **Update Dock Icons** in Chrome Dock. Uncheck a profile and apply again to remove its icon.
+
+Open a profile’s **Icon → Customize…** menu to preview a **Chrome Badge** or **Color Tile**, set an accent color, and enter up to three characters for the initials. Use **Picture…** in the **Icon** menu to show a photo, or **Image…** to replace the background of the Chrome Badge style. Save the style and click **Update Dock Icons** to apply it.
 
 ## Start at login
 
@@ -40,8 +42,10 @@ The app uses one Accessibility grant to read and press entries in Chrome’s **P
 
 ## Build from source
 
-Run `./build.sh` with Apple’s Command Line Tools installed to create `build/Chrome Dock.app`. Run `./package.sh` to build the universal release ZIP and checksum in `dist/`.
+Run `./build.sh` with Apple's development tools and Swift 6.1 or later to create `build/Chrome Dock.app`. Run `./package.sh` to build the universal release ZIP and checksum in `dist/`.
 
 ## Credits
 
 Chrome Dock is based on [Dorian by Johan Bellander](https://github.com/JohanBellander/Dorian). The [MIT license](LICENSE) includes the upstream copyright.
+
+The setup guide uses [PermissionFlow](https://github.com/jaywcjlove/PermissionFlow).

@@ -6,8 +6,9 @@ import Darwin
 enum DockPins {
     private static let domain = "com.apple.dock" as CFString
     private static let key = "persistent-apps" as CFString
+    private static let reloadPending = "DockReloadPending"
 
-    static func update(adding launchers: [URL], removing formerLaunchers: [String: URL]) throws {
+    static func update(adding launchers: [URL], removing formerLaunchers: [String: URL], imageChanged: Bool) throws {
         let pins = try launchers.map { url -> Pin in
             guard let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
                   let id = info["CFBundleIdentifier"] as? String, id.hasPrefix(Launchers.idPrefix) else {
@@ -16,19 +17,26 @@ enum DockPins {
             return Pin(id: id, url: url, label: url.deletingPathExtension().lastPathComponent)
         }
         let removed = formerLaunchers.filter { $0.key.hasPrefix(Launchers.idPrefix) }
-        guard !pins.isEmpty || !removed.isEmpty else { return }
 
+        // Keep the reload pending if an apply fails after the bundle changes.
+        let defaults = UserDefaults.standard
+        if imageChanged { defaults.set(true, forKey: reloadPending) }
         // Dock may write its previous pins while quitting. Read them again after it
         // exits, then retry against the current list if it overwrote the change.
         for _ in 0..<3 {
             let current = try readTiles()
             let updated = merge(current, pins: pins, removing: removed)
-            if (current as NSArray).isEqual(updated as NSArray) { return }
-            CFPreferencesSetAppValue(key, updated as CFArray, domain)
-            guard CFPreferencesAppSynchronize(domain) else {
-                throw ChromeDockError("macOS couldn’t save the Dock icons.")
+            if (current as NSArray).isEqual(updated as NSArray) {
+                guard defaults.bool(forKey: reloadPending) else { return }
+            } else {
+                defaults.set(true, forKey: reloadPending)
+                CFPreferencesSetAppValue(key, updated as CFArray, domain)
+                guard CFPreferencesAppSynchronize(domain) else {
+                    throw ChromeDockError("macOS couldn’t save the Dock icons.")
+                }
             }
             try reload()
+            defaults.removeObject(forKey: reloadPending)
         }
         let current = try readTiles()
         guard (current as NSArray).isEqual(merge(current, pins: pins, removing: removed) as NSArray) else {
@@ -80,10 +88,18 @@ enum DockPins {
             }
             if let pin = byID[id] {
                 guard remaining.remove(id) != nil else { return nil }
-                if fileURL?.path == pin.url.path { return tile }
+                if fileURL?.resolvingSymlinksInPath().path == pin.url.resolvingSymlinksInPath().path { return tile }
                 return pin.tile(guid: tile["GUID"] as? Int)
             }
-            return removed[id] != nil ? nil : tile
+            if removed[id] != nil { return nil }
+            if id.hasPrefix(Launchers.idPrefix), let fileURL, fileURL.isFileURL,
+               fileURL.deletingLastPathComponent().resolvingSymlinksInPath().path == Launchers.directory.resolvingSymlinksInPath().path {
+                // A previous attempt can remove the bundle before the Dock accepts the pin update.
+                let currentID = Launchers.bundleID(at: fileURL)
+                if !FileManager.default.fileExists(atPath: fileURL.path) { return nil }
+                if let currentID, currentID.hasPrefix(Launchers.idPrefix), currentID != id { return nil }
+            }
+            return tile
         }
         return retained + pins.compactMap { remaining.remove($0.id) != nil ? $0.tile() : nil }
     }

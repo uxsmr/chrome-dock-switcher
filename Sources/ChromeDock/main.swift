@@ -52,8 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         guard AXIsProcessTrusted() else {
-            log("Not trusted for Accessibility; showing setup")
-            showWindow()
+            if model?.keepsSetupInBackground != true {
+                log("Not trusted for Accessibility; showing setup")
+                showWindow()
+            }
             return
         }
         Task {
@@ -84,13 +86,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model?.refresh()
         NSApp.activate(ignoringOtherApps: true)
-        // Ordering the window front during launch can leave it behind the
-        // previously active app; repeat once the run loop has turned.
         window?.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self] in
-            NSApp.activate(ignoringOtherApps: true)
-            self?.window?.makeKeyAndOrderFront(nil)
-            self?.window?.orderFrontRegardless()
+            // Once launched, finish ordering the setup window only while we still have focus.
+            guard NSApp.isActive, let self, self.model?.keepsSetupInBackground == false,
+                  let window = self.window, !window.isKeyWindow else { return }
+            window.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -102,6 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(appItem)
         let editItem = NSMenuItem()
         editItem.submenu = NSMenu(title: "Edit")
+        editItem.submenu?.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editItem.submenu?.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editItem.submenu?.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editItem.submenu?.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu?.addItem(.separator())
         editItem.submenu?.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         menu.addItem(editItem)
         return menu

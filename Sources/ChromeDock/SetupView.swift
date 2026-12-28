@@ -6,9 +6,6 @@ import ApplicationServices
 import ServiceManagement
 import SwiftUI
 
-/// What a profile's icon shows on top of Chrome's icon (or its own background).
-enum OverlayKind: String { case letter, picture, none }
-
 @MainActor
 final class SetupModel: ObservableObject {
     struct Row: Identifiable {
@@ -17,8 +14,7 @@ final class SetupModel: ObservableObject {
         let inChrome: Bool
         let installed: URL?
         let icon: NSImage
-        let hasCustomIcon: Bool
-        let overlay: OverlayKind
+        let iconSource: ProfileIconSource?
         /// Why this profile can't get a launcher (a name clash), if it can't.
         let problem: String?
     }
@@ -34,6 +30,8 @@ final class SetupModel: ObservableObject {
     @Published private(set) var loginStatus = LoginStartup.status
     private var timer: Timer?
     private let accessibilityGuide = AccessibilityGuide()
+    private var lastProfiles: [String]?
+    private var lastLaunchers: [String: URL] = [:]
 
     /// Profiles the user switched off. Everything else in Chrome is on, so new
     /// profiles get an icon on the next update and a switched-off one stays off.
@@ -44,7 +42,13 @@ final class SetupModel: ObservableObject {
     private static let overlaysKey = "Overlays"
     private var overlays = UserDefaults.standard.dictionary(forKey: overlaysKey) as? [String: String] ?? [:]
 
-    /// Position and size of the overlay on every icon.
+    private static let iconOptionsKey = "ProfileIconOptions"
+    private var profileIcons: [String: ProfileIconOptions] = {
+        guard let data = UserDefaults.standard.data(forKey: iconOptionsKey) else { return [:] }
+        return (try? JSONDecoder().decode([String: ProfileIconOptions].self, from: data)) ?? [:]
+    }()
+
+    /// Position and size of the overlay on Chrome Badge icons.
     @Published var style = OverlayStyle.saved {
         didSet { style.save(); refresh() }
     }
@@ -53,7 +57,7 @@ final class SetupModel: ObservableObject {
         refresh()
         if !Launchers.installed().isEmpty { status = configureLoginAfterSetup() }
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor in self?.refresh(rebuildIcons: false) }
         }
     }
 
@@ -91,52 +95,73 @@ final class SetupModel: ObservableObject {
     }
 
     /// Profiles in Chrome's menu order, plus launchers whose profile is gone.
-    func refresh() {
-        trusted = AXIsProcessTrusted()
-        loginStatus = LoginStartup.status
+    @discardableResult
+    func refresh(rebuildIcons: Bool = true) -> Bool {
+        let approved = AXIsProcessTrusted()
+        if trusted != approved { trusted = approved }
+        let startup = LoginStartup.status
+        if loginStatus != startup { loginStatus = startup }
         accessibilityGuide.refresh(approved: trusted)
         let chrome = Chrome.running
-        chromeRunning = chrome != nil
+        if chromeRunning != (chrome != nil) { chromeRunning = chrome != nil }
         guard trusted, let menu = chrome.flatMap(Chrome.profilesMenu) else {
-            rows = []
-            return
+            lastProfiles = nil
+            if !rows.isEmpty { rows = [] }
+            return false
         }
         let names = menu.profiles.map(\.name)
         let installed = Launchers.installed()
-        let letters = Icons.letters(for: names)
-        let paths = names.map { Launchers.appURL(for: $0).path }
-        var rows = names.enumerated().map { i, name in
-            let clash = names.indices.contains { $0 != i && (names[$0] == name || paths[$0] == paths[i]) }
+        if !rebuildIcons, names == lastProfiles, installed == lastLaunchers { return true }
+        lastProfiles = names
+        lastLaunchers = installed
+        let sortedNames = Set(names).sorted()
+        let letters = Dictionary(uniqueKeysWithValues: zip(sortedNames, Icons.letters(for: sortedNames)))
+        let targetKeys = Launchers.collisionKeys(for: names)
+        let targetCounts = Dictionary(grouping: targetKeys, by: { $0 }).mapValues(\.count)
+        var seen = Set<String>()
+        var rows = names.enumerated().compactMap { i, name -> Row? in
+            guard seen.insert(name).inserted else { return nil }
+            let clash = targetCounts[targetKeys[i], default: 0] > 1
             let custom = NSImage(contentsOf: Launchers.customIconURL(for: name))
             var kind = overlays[name].flatMap(OverlayKind.init) ?? .letter
             let picture = kind == .picture ? NSImage(contentsOf: Launchers.overlayPictureURL(for: name)) : nil
             if kind == .picture && picture == nil { kind = .letter }
-            let overlay: Icons.Overlay? = switch kind {
-            case .letter: .letter(letters[i], Icons.colors[i % Icons.colors.count])
-            case .picture: picture.map(Icons.Overlay.picture)
-            case .none: nil
-            }
+            let source = ProfileIconSource(automaticInitials: letters[name] ?? "?", automaticColor: Icons.automaticColor(for: name),
+                                           background: custom, picture: picture, overlay: kind)
             return Row(name: name, inChrome: true, installed: installed[name],
-                       icon: Icons.compose(base: custom ?? Icons.chromeIcon, clipBase: custom != nil,
-                                           overlay: overlay, style: style),
-                       hasCustomIcon: custom != nil, overlay: kind,
-                       problem: clash ? "Another profile has the same or a too similar name; rename one in Chrome" : nil)
+                       icon: source.image(options: iconOptions(for: name), placement: style), iconSource: source,
+                       problem: clash ? "Rename one of the profiles with matching names in Chrome." : nil)
         }
         for (name, url) in installed.sorted(by: { $0.key < $1.key }) where !names.contains(name) {
             rows.append(Row(name: name, inChrome: false, installed: url,
-                            icon: NSWorkspace.shared.icon(forFile: url.path), hasCustomIcon: false, overlay: .none,
+                            icon: NSWorkspace.shared.icon(forFile: url.path), iconSource: nil,
                             problem: nil))
         }
         self.rows = rows
+        return true
     }
+
+    func iconOptions(for name: String) -> ProfileIconOptions { profileIcons[name] ?? ProfileIconOptions() }
+
+    func setIconOptions(_ options: ProfileIconOptions, for name: String) {
+        var saved = options
+        saved.initials = ProfileIconOptions.cleanInitials(saved.initials)
+        var updated = profileIcons
+        updated[name] = saved == ProfileIconOptions() ? nil : saved
+        do {
+            let data = try JSONEncoder().encode(updated)
+            UserDefaults.standard.set(data, forKey: Self.iconOptionsKey)
+            profileIcons = updated
+            status = "Icon saved. Click \(hasInstalled ? "Update" : "Create") Dock Icons to apply it."
+            refresh()
+        } catch {
+            status = "Couldn’t save the icon settings: \(error.localizedDescription)"
+        }
+    }
+
+    var keepsSetupInBackground: Bool { accessibilityGuide.keepsSetupInBackground }
 
     func openAccessibilitySettings() { accessibilityGuide.open() }
-
-    func requestAccessibilityPrompt() {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        openAccessibilitySettings()
-    }
 
     func startChrome() {
         Task {
@@ -147,14 +172,19 @@ final class SetupModel: ObservableObject {
 
     func chooseIcon(for row: Row) {
         if pickImage("Choose a background image for \(row.name)", saveTo: Launchers.customIconURL(for: row.name)) {
-            setSelected(row, true)
             status = "Background set. Click Update Dock Icons to apply it."
         }
         refresh()
     }
 
     func resetIcon(for row: Row) {
-        try? FileManager.default.removeItem(at: Launchers.customIconURL(for: row.name))
+        do {
+            try FileManager.default.removeItem(at: Launchers.customIconURL(for: row.name))
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            status = "Couldn’t remove the custom background. \(error.localizedDescription)"
+            return
+        }
         status = "Chrome icon restored. Click Update Dock Icons to apply it."
         refresh()
     }
@@ -179,12 +209,12 @@ final class SetupModel: ObservableObject {
         panel.message = message
         guard panel.runModal() == .OK, let url = panel.url else { return false }
         do {
-            guard let image = NSImage(contentsOf: url), let cg = Icons.bitmap(image, px: 1024),
+            guard let image = NSImage(contentsOf: url), image.isValid, let cg = Icons.bitmap(image, px: 1024, cropToFill: true),
                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
                 throw ChromeDockError("\(url.lastPathComponent) can't be read as an image.")
             }
             try FileManager.default.createDirectory(at: Launchers.customIcons, withIntermediateDirectories: true)
-            try png.write(to: target)
+            try png.write(to: target, options: .atomic)
             return true
         } catch {
             status = "Couldn't use that image: \(error.localizedDescription)"
@@ -196,9 +226,15 @@ final class SetupModel: ObservableObject {
 
     /// Creates or refreshes the selected launchers and removes the unselected ones.
     func apply() {
+        guard !working else { return }
+        guard refresh() else {
+            status = "Chrome’s profiles are temporarily unavailable. Try again with Chrome open."
+            return
+        }
         working = true
         defer { working = false; refresh() }
         var created: [URL] = [], removed: [String: URL] = [:], errors: [String] = []
+        var imageChanged = false
         let actionable = rows.filter { $0.problem == nil }
         // Removals first: a renamed profile ("A/B" → "A-B") can map to the same
         // app path, and must not have its new launcher removed as the stale one.
@@ -215,7 +251,9 @@ final class SetupModel: ObservableObject {
         }
         for row in actionable where isSelected(row) {
             do {
-                created.append(try Launchers.create(profile: row.name, icon: row.icon))
+                let result = try Launchers.create(profile: row.name, icon: row.icon)
+                created.append(result.url)
+                imageChanged = imageChanged || result.imageChanged
             } catch {
                 log("ERROR: \(error.localizedDescription)")
                 errors.append(error.localizedDescription)
@@ -223,7 +261,7 @@ final class SetupModel: ObservableObject {
         }
         var lines: [String] = []
         do {
-            try DockPins.update(adding: created, removing: removed)
+            try DockPins.update(adding: created, removing: removed, imageChanged: imageChanged)
             if !created.isEmpty {
                 lines.append("\(created.count) profile icon\(created.count == 1 ? "" : "s") pinned to the Dock.")
                 if let error = configureLoginAfterSetup() { errors.append(error) }
@@ -233,12 +271,13 @@ final class SetupModel: ObservableObject {
             log("ERROR: \(error.localizedDescription)")
             errors.append(error.localizedDescription)
         }
-        status = (lines + errors).joined(separator: "\n")
+        status = lines.isEmpty && errors.isEmpty ? "The Dock is up to date." : (lines + errors).joined(separator: "\n")
     }
 }
 
 struct SetupView: View {
     @ObservedObject var model: SetupModel
+    @State private var editingIcon: SetupModel.Row?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -274,19 +313,21 @@ struct SetupView: View {
                                 Text(caption(row)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if row.inChrome {
+                            if let source = row.iconSource {
                                 Menu("Icon") {
-                                    Section("Overlay") {
-                                        choice("Letter", row.overlay == .letter) { model.setOverlay(row, .letter) }
-                                        choice("Picture…", row.overlay == .picture) { model.chooseOverlayPicture(for: row) }
-                                        choice("None", row.overlay == .none) { model.setOverlay(row, .none) }
+                                    Button("Customize…") { editingIcon = row }
+                                    Section("Icon Content") {
+                                        choice("Initials", source.overlay == .letter) { model.setOverlay(row, .letter) }
+                                        choice("Picture…", source.overlay == .picture) { model.chooseOverlayPicture(for: row) }
+                                        choice("None", source.overlay == .none) { model.setOverlay(row, .none) }
                                     }
-                                    Section("Background") {
-                                        choice("Chrome Icon", !row.hasCustomIcon) { model.resetIcon(for: row) }
-                                        choice("Image…", row.hasCustomIcon) { model.chooseIcon(for: row) }
+                                    Section("Chrome Badge Background") {
+                                        choice("Chrome Icon", source.background == nil) { model.resetIcon(for: row) }
+                                        choice("Image…", source.background != nil) { model.chooseIcon(for: row) }
                                     }
                                 }
                                 .fixedSize()
+                                .disabled(row.problem != nil)
                             }
                         }
                         .padding(.vertical, 6)
@@ -316,33 +357,37 @@ struct SetupView: View {
                     .disabled(model.rows.isEmpty)
                 Spacer()
                 Button(model.hasInstalled ? "Update Dock Icons" : "Create Dock Icons") { model.apply() }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(editingIcon == nil && !model.showingOverlay ? .defaultAction : nil)
                     .disabled(model.rows.isEmpty || model.working)
             }
         }
         .padding(20)
         .frame(width: 480)
         .sheet(isPresented: $model.showingOverlay) { OverlaySettings(model: model) }
+        .sheet(item: $editingIcon) { row in
+            if let source = model.rows.first(where: { $0.id == row.id })?.iconSource ?? row.iconSource {
+                ProfileIconEditor(name: row.name, source: source, placement: model.style,
+                                  options: model.iconOptions(for: row.name)) { options in
+                    model.setIconOptions(options, for: row.name)
+                }
+            }
+        }
     }
 
     private var accessibilityNotice: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                ChromeDockDragIcon().frame(width: 44, height: 44)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Accessibility access is off").font(.headline)
-                    Text("Open Accessibility Settings, drag Chrome Dock’s icon into the list, then turn on Chrome Dock. If it’s already listed, just turn it on.")
+                    Text("Chrome Dock needs Accessibility access").font(.headline)
+                    Text("Enable Chrome Dock in \(AccessibilityGuide.paneName). macOS may ask you to authenticate.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            HStack {
-                Button("Open Accessibility Settings…", action: model.openAccessibilitySettings)
-                Spacer()
-                Button("Use System Prompt…", action: model.requestAccessibilityPrompt)
-            }
+            Button("Open System Settings…", action: model.openAccessibilitySettings)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.yellow.opacity(0.12)))
@@ -385,7 +430,7 @@ struct OverlaySettings: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Overlay").font(.headline)
             HStack(spacing: 12) {
-                ForEach(model.rows.filter(\.inChrome).prefix(4)) { row in
+                ForEach(model.rows.filter { $0.inChrome && model.iconOptions(for: $0.name).style == .chromeBadge }.prefix(4)) { row in
                     Image(nsImage: row.icon).resizable().frame(width: 72, height: 72)
                 }
             }
@@ -397,7 +442,7 @@ struct OverlaySettings: View {
                 Text("Size")
                 Slider(value: $model.style.size, in: OverlayStyle.sizes)
             }
-            Text("Applies to every Dock icon. Click Update Dock Icons afterwards.")
+            Text("Applies to Chrome Badge icons. Click Update Dock Icons afterwards.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()

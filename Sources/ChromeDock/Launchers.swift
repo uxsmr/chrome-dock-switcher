@@ -3,15 +3,18 @@
 // signed ad-hoc: it needs no permissions, so its signature can change freely.
 
 import AppKit
+import CryptoKit
+import Darwin
 import ImageIO
 import UniformTypeIdentifiers
 
 @MainActor
 enum Launchers {
-    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Chrome Dock Launchers")
+    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Chrome Dock Launchers", isDirectory: true)
     static let customIcons = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Chrome Dock/Icons")
     static var idPrefix: String { (Bundle.main.bundleIdentifier ?? ChromeDockBrand.bundleID) + ".launcher." }
+    private static let imageDigestKey = "ChromeDockIconDigest"
 
     /// Installed Chrome Dock launchers by profile name. Only bundles with Chrome Dock's ID
     /// prefix count, so other apps in ~/Applications are never touched.
@@ -37,14 +40,26 @@ enum Launchers {
     static func key(_ name: String) -> String {
         let slug = name.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0) : "-" }.joined()
             .split(separator: "-").joined(separator: "-")
-        var hash: UInt32 = 2_166_136_261 // FNV-1a: stable across runs, unlike Hasher
-        for byte in name.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
-        return (slug.isEmpty ? "profile" : slug) + "-" + String(format: "%08x", hash)
+        return (slug.isEmpty ? "profile" : slug) + "-" + String(format: "%08x", stableHash(name))
+    }
+
+    static func stableHash(_ name: String) -> UInt32 {
+        // FNV-1a is stable across launches.
+        name.utf8.reduce(2_166_136_261) { ($0 ^ UInt32($1)) &* 16_777_619 }
     }
 
     static func appURL(for profile: String) -> URL {
         let safe = profile.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        return directory.appendingPathComponent("Chrome - \(safe).app")
+        return directory.appendingPathComponent("Chrome - \(safe).app", isDirectory: true)
+    }
+
+    static func collisionKeys(for profiles: [String]) -> [String] {
+        let parent = directory.deletingLastPathComponent()
+        let values = try? parent.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        return profiles.map {
+            let filename = appURL(for: $0).lastPathComponent
+            return values?.volumeSupportsCaseSensitiveNames == true ? filename : filename.folding(options: .caseInsensitive, locale: nil)
+        }
     }
 
     static func customIconURL(for profile: String) -> URL {
@@ -55,17 +70,18 @@ enum Launchers {
         customIcons.appendingPathComponent("\(key(profile))-overlay.png")
     }
 
-    static func create(profile: String, icon: NSImage) throws -> URL {
+    static func create(profile: String, icon: NSImage) throws -> (url: URL, imageChanged: Bool) {
         let target = appURL(for: profile)
         let fm = FileManager.default
-        if fm.fileExists(atPath: target.path), !installed().values.map(\.path).contains(target.path) {
+        let bundleID = idPrefix + key(profile)
+        if fm.fileExists(atPath: target.path), bundleID != Self.bundleID(at: target) {
             throw ChromeDockError("\(target.lastPathComponent) already exists in the launchers folder and wasn't made by Chrome Dock. Rename or remove it first.")
         }
         guard let stub = Bundle.main.url(forResource: "launcher", withExtension: nil) else {
             throw ChromeDockError("The launcher stub is missing from Chrome Dock.app; rebuild Chrome Dock.")
         }
 
-        let staging = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let staging = directory.appendingPathComponent(".staging-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: staging) }
         let app = staging.appendingPathComponent(target.lastPathComponent)
         let contents = app.appendingPathComponent("Contents")
@@ -73,7 +89,12 @@ enum Launchers {
         try fm.createDirectory(at: contents.appendingPathComponent("Resources"), withIntermediateDirectories: true)
         try fm.copyItem(at: stub, to: contents.appendingPathComponent("MacOS/launcher"))
 
-        let bundleID = idPrefix + key(profile)
+        let iconPath = "Contents/Resources/AppIcon.icns"
+        let digest = try writeICNS(icon, to: app.appendingPathComponent(iconPath))
+        let existingInfo = NSDictionary(contentsOf: target.appendingPathComponent("Contents/Info.plist"))
+        let imageChanged = existingInfo?[imageDigestKey] as? String != digest
+            || !fm.fileExists(atPath: target.appendingPathComponent(iconPath).path)
+
         let info: [String: Any] = [
             "CFBundleExecutable": "launcher",
             "CFBundleIdentifier": bundleID,
@@ -86,25 +107,37 @@ enum Launchers {
             "LSMinimumSystemVersion": "13.0",
             "LSUIElement": true,
             ChromeDockBrand.profileKey: profile,
+            imageDigestKey: digest,
         ]
         let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try plist.write(to: contents.appendingPathComponent("Info.plist"))
-        try writeICNS(icon, to: contents.appendingPathComponent("Resources/AppIcon.icns"))
 
         // The icon is in place before signing, so the signature covers it.
         try run("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", bundleID, app.path])
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
 
-        if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try fm.moveItem(at: app, to: target)
+        if fm.fileExists(atPath: target.path) {
+            guard bundleID == Self.bundleID(at: target) else {
+                throw ChromeDockError("\(target.lastPathComponent) changed during the update. Try Update Dock Icons again.")
+            }
+            // Same-volume exchange keeps the old launcher intact if replacement fails.
+            guard renameatx_np(AT_FDCWD, app.path, AT_FDCWD, target.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } else {
+            try fm.moveItem(at: app, to: target)
+        }
         LSRegisterURL(target as CFURL, true)
         log("Created \(target.path)")
-        return target
+        return (target, imageChanged)
     }
 
     static func remove(_ url: URL) throws {
-        guard installed().values.map(\.path).contains(url.path) else { throw ChromeDockError("\(url.path) is not a Chrome Dock launcher.") }
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        guard parent.path == directory.resolvingSymlinksInPath().path,
+              url.pathExtension == "app",
+              let id = bundleID(at: url), id.hasPrefix(idPrefix)
+        else { throw ChromeDockError("\(url.path) is not a Chrome Dock launcher.") }
         try FileManager.default.removeItem(at: url)
         log("Removed \(url.path)")
     }
@@ -123,17 +156,23 @@ enum Launchers {
         }
     }
 
-    private static func writeICNS(_ image: NSImage, to url: URL) throws {
+    private static func writeICNS(_ image: NSImage, to url: URL) throws -> String {
         let sizes = [16, 32, 64, 128, 256, 512, 1024]
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.icns.identifier as CFString,
                                                                 sizes.count, nil) else {
             throw ChromeDockError("Can't write icon file.")
         }
+        // ImageIO's container bytes can vary for the same icon.
+        var digest = SHA256()
         for px in sizes {
-            guard let cg = Icons.bitmap(image, px: px) else { continue }
+            guard let cg = Icons.bitmap(image, px: px), let pixels = cg.dataProvider?.data else {
+                throw ChromeDockError("Can't render the \(px)-pixel icon.")
+            }
+            digest.update(data: pixels as Data)
             CGImageDestinationAddImage(destination, cg, nil)
         }
         guard CGImageDestinationFinalize(destination) else { throw ChromeDockError("Can't write icon file.") }
+        return digest.finalize().description
     }
 }
 
@@ -142,13 +181,33 @@ enum Icons {
     // Typed hex list plus a helper: one long literal-and-closure expression is
     // too slow for the type checker on smaller machines (CI).
     private static let hexColors: [Int] = [0x1E88E5, 0xE53935, 0x43A047, 0xFB8C00, 0x8E24AA, 0x00897B, 0x6D4C41, 0x3949AB]
-    static let colors: [NSColor] = hexColors.map(color)
+    private static let colors: [NSColor] = hexColors.map(color)
 
-    private static func color(_ hex: Int) -> NSColor {
+    static func automaticColor(for profile: String) -> NSColor {
+        colors[Int(Launchers.stableHash(profile) % UInt32(colors.count))]
+    }
+
+    static func color(_ hex: Int) -> NSColor {
         let red = CGFloat((hex >> 16) & 0xFF) / 255
         let green = CGFloat((hex >> 8) & 0xFF) / 255
         let blue = CGFloat(hex & 0xFF) / 255
         return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+    }
+
+    static func hex(_ color: NSColor) -> Int? {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return nil }
+        func channel(_ value: CGFloat) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+        return (channel(rgb.redComponent) << 16) | (channel(rgb.greenComponent) << 8) | channel(rgb.blueComponent)
+    }
+
+    static func contrastingText(on color: NSColor) -> NSColor {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return .white }
+        func linear(_ channel: CGFloat) -> CGFloat {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
+            + 0.0722 * linear(rgb.blueComponent)
+        return luminance > 0.179 ? .black : .white
     }
 
     /// One distinct badge letter per profile: the first letter of the name, else
@@ -170,7 +229,7 @@ enum Icons {
         return NSWorkspace.shared.icon(for: .application)
     }
 
-    enum Overlay { case letter(String, NSColor), picture(NSImage) }
+    enum Overlay { case letter(String), picture(NSImage) }
 
     /// Apple's icon grid on a 1024 canvas. The Dock shows an icon full size only
     /// when nothing is drawn outside this rounded square; otherwise macOS shrinks
@@ -180,7 +239,8 @@ enum Icons {
     /// A launcher icon: `base` (Chrome's icon from the user's own install, or the
     /// user's image clipped to the grid) with an optional round overlay placed by
     /// `style`, always inside the grid.
-    static func compose(base: NSImage, clipBase: Bool, overlay: Overlay?, style: OverlayStyle) -> NSImage {
+    static func compose(base: NSImage, clipBase: Bool, overlay: Overlay?, accent: NSColor,
+                        textColor: NSColor, style: OverlayStyle) -> NSImage {
         NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { rect in
             let k = rect.width / 1024
             let grid = NSRect(x: gridOrigin * k, y: gridOrigin * k, width: gridSide * k, height: gridSide * k)
@@ -195,23 +255,77 @@ enum Icons {
             NSColor.white.setFill()
             NSBezierPath(ovalIn: badge).fill()
             switch overlay {
-            case .letter(let letter, let color):
-                color.setFill()
+            case .letter(let letter):
+                accent.setFill()
                 NSBezierPath(ovalIn: inner).fill()
-                let text = NSAttributedString(string: letter, attributes: [
-                    .font: NSFont.systemFont(ofSize: d * 0.58, weight: .heavy),
-                    .foregroundColor: NSColor.white,
-                ])
-                let size = text.size()
-                text.draw(at: NSPoint(x: badge.midX - size.width / 2, y: badge.midY - size.height / 2))
+                drawText(letter, color: textColor, fontSize: d * 0.58, within: inner)
             case .picture(let picture):
-                NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(ovalIn: inner).addClip()
-                fill(inner, with: picture)
-                NSGraphicsContext.restoreGraphicsState()
+                drawCircle(picture, in: inner)
             }
             return true
         }
+    }
+
+    static func colorTile(accent: NSColor, overlay: Overlay?) -> NSImage {
+        let chrome = chromeIcon
+        let textColor = contrastingText(on: accent)
+        return NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { rect in
+            let k = rect.width / 1024
+            let grid = NSRect(x: rect.minX + gridOrigin * k, y: rect.minY + gridOrigin * k,
+                              width: gridSide * k, height: gridSide * k)
+            let tile = NSBezierPath(roundedRect: grid, xRadius: gridRadius * k, yRadius: gridRadius * k)
+            accent.setFill()
+            tile.fill()
+
+            NSGraphicsContext.saveGraphicsState()
+            tile.addClip()
+            textColor.withAlphaComponent(0.13).setStroke()
+            tile.lineWidth = 12 * k
+            tile.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+
+            let content = NSRect(x: grid.minX + 108 * k, y: grid.minY + 205 * k,
+                                 width: 608 * k, height: 500 * k)
+            switch overlay {
+            case .letter(let letter):
+                drawText(letter, color: textColor, fontSize: 370 * k, within: content)
+            case .picture(let picture):
+                let circle = NSRect(x: content.midX - 212 * k, y: content.midY - 212 * k,
+                                    width: 424 * k, height: 424 * k)
+                NSColor.white.setFill()
+                NSBezierPath(ovalIn: circle).fill()
+                drawCircle(picture, in: circle.insetBy(dx: 13 * k, dy: 13 * k))
+            case nil:
+                break
+            }
+
+            let corner = NSRect(x: grid.maxX - 289 * k, y: grid.minY + 27 * k,
+                                width: 262 * k, height: 262 * k)
+            chrome.draw(in: corner)
+            return true
+        }
+    }
+
+    private static func drawText(_ string: String, color: NSColor, fontSize: CGFloat, within rect: NSRect) {
+        let text = NSMutableAttributedString(string: string, attributes: [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .heavy),
+            .foregroundColor: color,
+        ])
+        let measured = text.size()
+        let scale = min(1, rect.width * 0.88 / measured.width, rect.height / measured.height)
+        if scale < 1 {
+            text.addAttribute(.font, value: NSFont.systemFont(ofSize: fontSize * scale, weight: .heavy),
+                              range: NSRange(location: 0, length: text.length))
+        }
+        let size = text.size()
+        text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+    }
+
+    private static func drawCircle(_ picture: NSImage, in rect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(ovalIn: rect).addClip()
+        fill(rect, with: picture)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// The overlay's circle on an icon drawn in `canvas`, placed by `style` and
@@ -244,13 +358,19 @@ enum Icons {
         image.draw(in: NSRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
     }
 
-    static func bitmap(_ image: NSImage, px: Int) -> CGImage? {
+    static func bitmap(_ image: NSImage, px: Int, cropToFill: Bool = false) -> CGImage? {
         guard let context = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        image.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
+        let rect = NSRect(x: 0, y: 0, width: px, height: px)
+        if cropToFill {
+            context.clip(to: rect)
+            fill(rect, with: image)
+        } else {
+            image.draw(in: rect)
+        }
         NSGraphicsContext.restoreGraphicsState()
         return context.makeImage()
     }

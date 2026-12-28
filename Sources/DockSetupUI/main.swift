@@ -24,6 +24,9 @@ final class SetupApp: NSObject, NSApplicationDelegate {
     private let refresh = NSButton(title: "Refresh", target: nil, action: nil)
     private let manual = NSButton(title: "Manual Entry…", target: nil, action: nil)
     private let accessibility = NSButton(title: "Accessibility Settings", target: nil, action: nil)
+    private let chromeAccess = NSButton(title: "Chrome Access…", target: nil, action: nil)
+    private let chooseFile = NSButton(title: "Choose File…", target: nil, action: nil)
+    private var profileIndexURL: URL?
     private var window: NSWindow!
     private var checkboxes: [(Profile, NSButton)] = []
     private var busy = false
@@ -72,11 +75,20 @@ final class SetupApp: NSObject, NSApplicationDelegate {
         manual.action = #selector(editManualProfiles)
         accessibility.target = self
         accessibility.action = #selector(openAccessibility)
+        chromeAccess.target = self
+        chromeAccess.action = #selector(openChromeAccess)
+        chromeAccess.isHidden = true
+        chooseFile.target = self
+        chooseFile.action = #selector(chooseProfileIndex)
+        chooseFile.isHidden = true
+        let settings = NSStackView(views: [accessibility, chooseFile, chromeAccess])
+        settings.alignment = .centerY
+        settings.spacing = 8
 
         let footer = NSStackView(views: [refresh, manual, NSView(), apply])
         footer.alignment = .centerY
         footer.spacing = 8
-        let content = NSStackView(views: [title, subtitle, scroll, footer, status, accessibility])
+        let content = NSStackView(views: [title, subtitle, scroll, footer, status, settings])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 12
@@ -125,16 +137,21 @@ final class SetupApp: NSObject, NSApplicationDelegate {
                 let output = try result.get()
                 let result = try JSONDecoder().decode(ProfileInventory.self, from: output)
                 self.showRows(result.profiles, selection: selection ?? result.selected)
+                self.chromeAccess.isHidden = true
+                self.chooseFile.isHidden = true
                 let hint = result.selected.isEmpty
                     ? "On first setup, enable Chrome Dock Switcher in Accessibility Settings."
                     : "Check the profiles you want to keep in the Dock."
                 self.setBusy(false, message: hint)
             } catch {
                 self.showRows([], selection: [])
-                let details = error.localizedDescription
-                self.setBusy(false, message: details.contains("Chrome's profile list")
-                              ? "Chrome’s profile list is unavailable. Create a profile in Chrome and refresh, or use Manual Entry."
-                              : details)
+                let blocked = (error as? ChromeProfileIndexError) == .blocked
+                self.chromeAccess.isHidden = !blocked || self.installation.demo
+                self.chooseFile.isHidden = self.installation.demo || !(error is ChromeProfileIndexError)
+                let message = blocked
+                    ? "macOS blocked Chrome’s profile list. Click Choose File and select Chrome’s Local State file to load your profiles."
+                    : error.localizedDescription
+                self.setBusy(false, message: message)
             }
         }
     }
@@ -229,6 +246,34 @@ final class SetupApp: NSObject, NSApplicationDelegate {
         refresh.isEnabled = !busy
         manual.isEnabled = !busy && !installation.demo
         checkboxes.forEach { $0.1.isEnabled = !busy }
+        chooseFile.isEnabled = !busy
+        chromeAccess.isEnabled = !busy
+    }
+
+    @objc private func openChromeAccess() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func chooseProfileIndex() {
+        let picker = NSOpenPanel()
+        picker.title = "Choose Chrome’s Local State file"
+        picker.message = "Select Local State in the Chrome folder to load your profile names."
+        picker.directoryURL = installation.chromeData
+        picker.canChooseFiles = true
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.prompt = "Load Profiles"
+        picker.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = picker.url else { return }
+            guard url.lastPathComponent == "Local State" else {
+                self.setBusy(false, message: "Choose the file named Local State in Chrome’s data folder.")
+                return
+            }
+            self.profileIndexURL = url
+            self.loadProfiles()
+        }
     }
 
     private func runSetup(_ arguments: [String], completion: @escaping (Result<Data, Error>) -> Void) {
@@ -236,16 +281,36 @@ final class SetupApp: NSObject, NSApplicationDelegate {
         let resource = Bundle.main.resourceURL?.appendingPathComponent("DockSetup")
         let executable = resource.flatMap { FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil }
             ?? local.appendingPathComponent("DockSetup")
-        let options = installation.demo ? ["--demo"] : manualProfiles.flatMap { ["--manual", $0] }
+        let isDemo = installation.demo
+        let manual = manualProfiles
+        let selectedURL = profileIndexURL
+        let indexURL = selectedURL ?? installation.chromeData.appendingPathComponent("Local State")
+
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
+                var options = isDemo ? ["--demo"] : manual.flatMap { ["--manual", $0] }
+                var inputData: Data?
+                if !isDemo && manual.isEmpty {
+                    let hasScope = selectedURL?.startAccessingSecurityScopedResource() ?? false
+                    defer { if hasScope { selectedURL?.stopAccessingSecurityScopedResource() } }
+                    let profiles = try ChromeProfileIndex.read(from: indexURL)
+                    inputData = try JSONEncoder().encode(profiles)
+                    options += ["--inventory-stdin"]
+                }
+
                 let setup = Process()
                 let output = Pipe()
+                let input = Pipe()
                 setup.executableURL = executable
                 setup.arguments = options + arguments
                 setup.standardOutput = output
                 setup.standardError = output
+                if inputData != nil { setup.standardInput = input }
                 try setup.run()
+                if let inputData {
+                    try input.fileHandleForWriting.write(contentsOf: inputData)
+                    try input.fileHandleForWriting.close()
+                }
                 let data = output.fileHandleForReading.readDataToEndOfFile()
                 setup.waitUntilExit()
                 guard setup.terminationStatus == 0 else {

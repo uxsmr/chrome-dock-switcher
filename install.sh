@@ -15,7 +15,7 @@ case "${1:-}" in
     *) echo "Usage: install.sh [--demo]" >&2; exit 2 ;;
 esac
 
-base=https://github.com/uxsmr/chrome-dock-switcher/releases/download/v1.0.0
+base=https://github.com/uxsmr/chrome-dock-switcher/releases/download/v1.0.1
 filename=Chrome-Dock-Setup.zip
 applications="$HOME/Applications"
 target="$applications/Chrome Dock Setup.app"
@@ -55,6 +55,16 @@ if [[ -e "$target" ]]; then
         echo "Another item already exists at $target." >&2
         exit 1
     fi
+    setup_executable="$target/Contents/MacOS/DockSetupUI"
+    /bin/ps -axo pid=,command= | /usr/bin/awk -v executable="$setup_executable" '
+        {
+            command_line = $0
+            sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", command_line)
+            if (command_line == executable || index(command_line, executable " ") == 1) print $1
+        }
+    ' | while read -r pid; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
     mv "$target" "$backup"
 fi
 mv "$app" "$target"

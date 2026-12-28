@@ -22,6 +22,7 @@ struct Options {
     var demo = false
     var list = false
     var listJSON = false
+    var inventoryFromInput = false
     var pin = true
     var uninstall = false
     var update = false
@@ -37,6 +38,7 @@ struct Options {
             case "--demo": demo = true
             case "--list": list = true
             case "--list-json": listJSON = true
+            case "--inventory-stdin": inventoryFromInput = true
             case "--no-pin": pin = false
             case "--uninstall": uninstall = true
             case "--update": update = true
@@ -59,6 +61,9 @@ struct Options {
             }
         }
         guard !demo || manual.isEmpty else { throw SetupError("The demo supplies its own profiles.") }
+        guard !inventoryFromInput || (!demo && manual.isEmpty) else {
+            throw SetupError("Choose only one source for the profile list.")
+        }
     }
 }
 
@@ -75,20 +80,20 @@ func inventory(at installation: Installation, manual: [Profile]) throws -> [Prof
         let fixture = ["profile": ["info_cache": ["Default": ["name": "Work"], "Profile 1": ["name": "Personal"]]]]
         try JSONSerialization.data(withJSONObject: fixture).write(to: localState, options: .atomic)
     }
-    let data: Data
     do {
-        data = try Data(contentsOf: localState)
-    } catch {
-        throw SetupError("Could not read Chrome's profile list. Open Chrome and create a profile, or use --manual if macOS blocks access. See the README.")
+        return try ChromeProfileIndex.read(from: localState)
+    } catch ChromeProfileIndexError.blocked {
+        throw SetupError("macOS blocked access to Chrome’s profile list. Open Chrome Dock Setup to grant Chrome access, or use --manual.")
     }
-    let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-    let profile = root?["profile"] as? [String: Any]
-    let cache = profile?["info_cache"] as? [String: [String: Any]] ?? [:]
-    return cache.compactMap { directory, metadata in
-        guard Profile.isDirectoryID(directory), metadata["is_omitted_from_profile_list"] as? Bool != true else { return nil }
-        let name = (metadata["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return Profile(directory: directory, name: name.isEmpty ? directory : name)
-    }.sorted { $0.directory.localizedStandardCompare($1.directory) == .orderedAscending }
+}
+
+func inventoryFromInput() throws -> [Profile] {
+    let profiles = try JSONDecoder().decode([Profile].self, from: FileHandle.standardInput.readDataToEndOfFile())
+    guard profiles.allSatisfy({ Profile.isDirectoryID($0.directory) && !$0.name.isEmpty }),
+          Set(profiles.map(\.directory)).count == profiles.count else {
+        throw SetupError("The supplied Chrome profile list is invalid.")
+    }
+    return profiles
 }
 
 func show(_ profiles: [Profile], selected: Set<String>) {
@@ -173,7 +178,7 @@ func setup(_ options: Options) throws {
         return
     }
 
-    let profiles = try inventory(at: installation, manual: options.manual)
+    let profiles = try options.inventoryFromInput ? inventoryFromInput() : inventory(at: installation, manual: options.manual)
     guard !profiles.isEmpty else { throw SetupError("No Chrome profiles found.") }
     let prior = Set((try? installation.readConfiguration().profiles.map(\.directory)) ?? [])
     if options.listJSON {

@@ -23,7 +23,11 @@ The app remembers your selection. Drag the icons into the order you want.
 
 If the profile is new, create it from Chrome’s profile menu first. Then open **Chrome Dock Setup**, click **Refresh**, check or uncheck the profile, and click **Apply to Dock**. Your Accessibility grant stays in place when you change the selection.
 
-If macOS blocks profile discovery, click **Manual Entry**. In each Chrome profile you want to pin, open `chrome://version` and look at **Profile Path**. Enter its last folder name and the exact profile name, one per line:
+If macOS blocks the profile list, click **Choose File…**, select **Local State** in Chrome’s data folder, and click **Load Profiles**. Setup reads profile names and directory IDs from the selected file.
+
+To allow automatic discovery in **Privacy & Security → Files & Folders → Chrome Dock Setup**, use **Chrome Access…**, turn on **Google Chrome**, then click **Refresh**. The separate Accessibility permission lets the helper switch windows.
+
+To enter a profile manually, use **Manual Entry…**, open `chrome://version` in that profile, and look at **Profile Path**. Enter its last folder name and the exact profile name, one per line:
 
 ```text
 Default=Work

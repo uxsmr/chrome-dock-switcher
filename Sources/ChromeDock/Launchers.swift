@@ -1,5 +1,5 @@
 // Creating and removing the per-profile Dock launchers in ~/Applications.
-// A launcher is Dorian's bundled stub binary plus an Info.plist and an icon,
+// A launcher is Chrome Dock's bundled stub binary plus an Info.plist and an icon,
 // signed ad-hoc: it needs no permissions, so its signature can change freely.
 
 import AppKit
@@ -8,12 +8,12 @@ import UniformTypeIdentifiers
 
 @MainActor
 enum Launchers {
-    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Chrome Dock Launchers")
     static let customIcons = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Dorian/Icons")
-    static var idPrefix: String { (Bundle.main.bundleIdentifier ?? "dorian") + ".launcher." }
+        .appendingPathComponent("Library/Application Support/Chrome Dock/Icons")
+    static var idPrefix: String { (Bundle.main.bundleIdentifier ?? ChromeDockBrand.bundleID) + ".launcher." }
 
-    /// Installed Dorian launchers by profile name. Only bundles with Dorian's ID
+    /// Installed Chrome Dock launchers by profile name. Only bundles with Chrome Dock's ID
     /// prefix count, so other apps in ~/Applications are never touched.
     static func installed() -> [String: URL] {
         let apps = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -21,7 +21,7 @@ enum Launchers {
         for url in apps where url.pathExtension == "app" {
             guard let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
                   (info["CFBundleIdentifier"] as? String)?.hasPrefix(idPrefix) == true,
-                  let profile = info["DorianProfile"] as? String else { continue }
+                  let profile = info[ChromeDockBrand.profileKey] as? String else { continue }
             result[profile] = url
         }
         return result
@@ -59,10 +59,10 @@ enum Launchers {
         let target = appURL(for: profile)
         let fm = FileManager.default
         if fm.fileExists(atPath: target.path), !installed().values.map(\.path).contains(target.path) {
-            throw DorianError("\(target.lastPathComponent) already exists in ~/Applications and wasn't made by Dorian. Rename or remove it first.")
+            throw ChromeDockError("\(target.lastPathComponent) already exists in the launchers folder and wasn't made by Chrome Dock. Rename or remove it first.")
         }
         guard let stub = Bundle.main.url(forResource: "launcher", withExtension: nil) else {
-            throw DorianError("The launcher stub is missing from Dorian.app; rebuild Dorian.")
+            throw ChromeDockError("The launcher stub is missing from Chrome Dock.app; rebuild Chrome Dock.")
         }
 
         let staging = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -85,8 +85,7 @@ enum Launchers {
             "CFBundleIconFile": "AppIcon",
             "LSMinimumSystemVersion": "13.0",
             "LSUIElement": true,
-            "DorianProfile": profile,
-            "DorianURLScheme": "dorian",
+            ChromeDockBrand.profileKey: profile,
         ]
         let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try plist.write(to: contents.appendingPathComponent("Info.plist"))
@@ -105,7 +104,7 @@ enum Launchers {
     }
 
     static func remove(_ url: URL) throws {
-        guard installed().values.map(\.path).contains(url.path) else { throw DorianError("\(url.path) is not a Dorian launcher.") }
+        guard installed().values.map(\.path).contains(url.path) else { throw ChromeDockError("\(url.path) is not a Chrome Dock launcher.") }
         try FileManager.default.removeItem(at: url)
         log("Removed \(url.path)")
     }
@@ -120,7 +119,7 @@ enum Launchers {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             let text = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            throw DorianError("\(tool) \(arguments.first ?? "") failed: \(text)")
+            throw ChromeDockError("\(tool) \(arguments.first ?? "") failed: \(text)")
         }
     }
 
@@ -128,13 +127,13 @@ enum Launchers {
         let sizes = [16, 32, 64, 128, 256, 512, 1024]
         guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.icns.identifier as CFString,
                                                                 sizes.count, nil) else {
-            throw DorianError("Can't write icon file.")
+            throw ChromeDockError("Can't write icon file.")
         }
         for px in sizes {
             guard let cg = Icons.bitmap(image, px: px) else { continue }
             CGImageDestinationAddImage(destination, cg, nil)
         }
-        guard CGImageDestinationFinalize(destination) else { throw DorianError("Can't write icon file.") }
+        guard CGImageDestinationFinalize(destination) else { throw ChromeDockError("Can't write icon file.") }
     }
 }
 

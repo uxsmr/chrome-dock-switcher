@@ -1,7 +1,7 @@
-// Dorian: one Dock icon per Chrome profile.
+// Chrome Dock: one Dock icon per Chrome profile.
 //
-// Opened directly, Dorian shows its setup window. Opened by a launcher through
-// dorian://switch?profile=<name>, it presses that profile in Chrome's Profiles
+// Opened directly, Chrome Dock shows its setup window. Opened by a launcher through
+// chromedock-uxsmr://switch?profile=<name>, it presses that profile in Chrome's Profiles
 // menu and quits again (unless the setup window is open).
 
 import AppKit
@@ -35,7 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-              let components = URLComponents(string: text), components.host == "switch",
+              let components = URLComponents(string: text), components.scheme == ChromeDockBrand.scheme,
+              components.host == "switch",
               let profile = components.queryItems?.first(where: { $0.name == "profile" })?.value, !profile.isEmpty
         else {
             log("ERROR: ignored URL \(event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue ?? "?")")
@@ -56,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = "Couldn't switch to \(profile)"
-                alert.informativeText = "\(error.localizedDescription)\n\nDetails: ~/Library/Logs/Dorian.log"
+                alert.informativeText = "\(error.localizedDescription)\n\nDetails: ~/Library/Logs/Chrome Dock.log"
                 alert.runModal()
             }
             pendingSwitches -= 1
@@ -73,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if window == nil {
             let model = SetupModel()
             let window = NSWindow(contentViewController: NSHostingController(rootView: SetupView(model: model)))
-            window.title = "Dorian"
+            window.title = ChromeDockBrand.name
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
             window.center()
@@ -96,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let appItem = NSMenuItem()
         appItem.submenu = NSMenu()
-        appItem.submenu?.addItem(withTitle: "Quit Dorian", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu?.addItem(withTitle: "Quit Chrome Dock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(appItem)
         let editItem = NSMenuItem()
         editItem.submenu = NSMenu(title: "Edit")

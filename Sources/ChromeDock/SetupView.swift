@@ -151,7 +151,7 @@ final class SetupModel: ObservableObject {
         do {
             guard let image = NSImage(contentsOf: url), let cg = Icons.bitmap(image, px: 1024),
                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
-                throw DorianError("\(url.lastPathComponent) can't be read as an image.")
+                throw ChromeDockError("\(url.lastPathComponent) can't be read as an image.")
             }
             try FileManager.default.createDirectory(at: Launchers.customIcons, withIntermediateDirectories: true)
             try png.write(to: target)
@@ -214,7 +214,7 @@ struct SetupView: View {
             HStack(alignment: .center, spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Dorian").font(.title2.bold())
+                    Text(ChromeDockBrand.name).font(.title2.bold())
                     Text("One Dock icon per Chrome profile. Clicking it brings that profile's window to the front.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -226,7 +226,7 @@ struct SetupView: View {
             } else if !model.chromeRunning {
                 notice("Start Chrome to see its profiles.", detail: nil, button: "Start Chrome", action: model.startChrome)
             } else if model.rows.isEmpty {
-                notice("No profiles found in Chrome's Profiles menu.", detail: "See ~/Library/Logs/Dorian.log.",
+                notice("No profiles found in Chrome's Profiles menu.", detail: "See ~/Library/Logs/Chrome Dock.log.",
                        button: nil, action: {})
             }
 
@@ -288,10 +288,10 @@ struct SetupView: View {
     private var accessibilityNotice: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                DorianDragIcon().frame(width: 44, height: 44)
+                ChromeDockDragIcon().frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Accessibility access is off").font(.headline)
-                    Text("Open Accessibility Settings, drag Dorian’s icon into the list, then turn on Dorian. If it’s already listed, just turn it on.")
+                    Text("Open Accessibility Settings, drag Chrome Dock’s icon into the list, then turn on Chrome Dock. If it’s already listed, just turn it on.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

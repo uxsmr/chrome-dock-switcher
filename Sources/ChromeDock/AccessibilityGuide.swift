@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-struct DorianDragIcon: NSViewRepresentable {
+struct ChromeDockDragIcon: NSViewRepresentable {
     func makeNSView(context: Context) -> NSImageView { DragIcon() }
 
     func updateNSView(_ view: NSImageView, context: Context) {}
@@ -13,8 +13,8 @@ struct DorianDragIcon: NSViewRepresentable {
             imageScaling = .scaleProportionallyUpOrDown
             setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-            toolTip = "Drag Dorian into the Accessibility list"
-            setAccessibilityLabel("Dorian app. Drag into the Accessibility list.")
+            toolTip = "Drag Chrome Dock into the Accessibility list"
+            setAccessibilityLabel("Chrome Dock app. Drag into the Accessibility list.")
         }
 
         required init?(coder: NSCoder) { return nil }
@@ -59,14 +59,14 @@ final class AccessibilityGuide: NSObject, NSWindowDelegate {
     func open() {
         if panel == nil {
             let view = HStack(spacing: 12) {
-                DorianDragIcon().frame(width: 48, height: 48)
+                ChromeDockDragIcon().frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Accessibility access is off").font(.headline)
-                    Text("Drag Dorian into the list, then turn on its switch.")
+                    Text("Drag Chrome Dock into the list, then turn on its switch.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Already listed? Turn on Dorian.")
+                    Text("Already listed? Turn on Chrome Dock.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -78,7 +78,7 @@ final class AccessibilityGuide: NSObject, NSWindowDelegate {
             let guide = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 310, height: 100),
                                 styleMask: [.titled, .closable, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
-            guide.title = "Dorian Setup"
+            guide.title = "Chrome Dock Setup"
             guide.contentViewController = NSHostingController(rootView: view)
             guide.isFloatingPanel = true
             guide.hidesOnDeactivate = false

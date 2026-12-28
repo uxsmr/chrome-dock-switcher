@@ -1,12 +1,12 @@
-// Build-time helper: renders an SVG into an .iconset folder for iconutil.
+// Build-time helper: renders the PNG into an .iconset folder for iconutil.
 //
-//   iconset <icon.svg> <out.iconset>
+//   iconset <icon.png> <out.iconset>
 
 import AppKit
 
 let args = CommandLine.arguments
 guard args.count == 3, let image = NSImage(contentsOf: URL(fileURLWithPath: args[1])) else {
-    FileHandle.standardError.write(Data("usage: iconset <icon.svg> <out.iconset>\n".utf8))
+    FileHandle.standardError.write(Data("usage: iconset <icon.png> <out.iconset>\n".utf8))
     exit(2)
 }
 let out = URL(fileURLWithPath: args[2])
@@ -18,6 +18,9 @@ func png(_ px: Int) -> Data {
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    let scale = CGFloat(px) / 1024
+    let grid = NSRect(x: 100 * scale, y: 100 * scale, width: 824 * scale, height: 824 * scale)
+    NSBezierPath(roundedRect: grid, xRadius: 185 * scale, yRadius: 185 * scale).addClip()
     image.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!

@@ -4,14 +4,14 @@
 import AppKit
 import ApplicationServices
 
-struct DorianError: LocalizedError {
+struct ChromeDockError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
 
 private let logURL = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Library/Logs/Dorian.log")
+    .appendingPathComponent("Library/Logs/Chrome Dock.log")
 
 func log(_ message: String) {
     let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
@@ -83,7 +83,7 @@ enum Chrome {
     static func runningOrLaunch(timeout: Double = 20) async throws -> NSRunningApplication {
         if let app = running, app.isFinishedLaunching { return app }
         if running == nil {
-            guard let url = appURL else { throw DorianError("Google Chrome (\(bundleID)) is not installed.") }
+            guard let url = appURL else { throw ChromeDockError("Google Chrome (\(bundleID)) is not installed.") }
             log("Chrome not running; launching \(url.path)")
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
@@ -94,7 +94,7 @@ enum Chrome {
             if let app = running, app.isFinishedLaunching, profilesMenu(of: app) != nil { return app }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw DorianError("Chrome did not finish launching within \(Int(timeout)) seconds.")
+        throw ChromeDockError("Chrome did not finish launching within \(Int(timeout)) seconds.")
     }
 
     /// Presses `profile` in the Profiles menu: Chrome then brings that profile's
@@ -108,23 +108,23 @@ enum Chrome {
             menu = profilesMenu(of: app)
         }
         guard let menu else {
-            throw DorianError("""
+            throw ChromeDockError("""
                 Couldn't find Chrome's Profiles menu. Menus: \(menus(of: app).map(\.0).joined(separator: ", ")). \
-                If Chrome changed it, run: defaults write \(Bundle.main.bundleIdentifier ?? "Dorian") \
+                If Chrome changed it, run: defaults write \(Bundle.main.bundleIdentifier ?? "Chrome Dock") \
                 ProfilesMenuTitle "<menu title>"
                 """)
         }
         guard let item = menu.profiles.first(where: { $0.name == profile })?.element else {
-            throw DorianError("""
+            throw ChromeDockError("""
                 Chrome has no profile named "\(profile)" (found: \(menu.profiles.map(\.name).joined(separator: ", "))). \
-                Open Dorian to update your Dock icons.
+                Open Chrome Dock to update your Dock icons.
                 """)
         }
         if #available(macOS 14.0, *) { NSApp.yieldActivation(to: app) }
         app.activate()
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
         guard result == .success else {
-            throw DorianError("Pressing \"\(profile)\" in Chrome's \"\(menu.title)\" menu failed (AXError \(result.rawValue)).")
+            throw ChromeDockError("Pressing \"\(profile)\" in Chrome's \"\(menu.title)\" menu failed (AXError \(result.rawValue)).")
         }
         app.activate()
         log("Switched to \"\(profile)\"")

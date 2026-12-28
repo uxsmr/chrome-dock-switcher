@@ -1,7 +1,7 @@
 import AppKit
 import Darwin
 
-/// Updates only the requested Dorian tiles, preserving the rest of the user's Dock.
+/// Updates only the requested Chrome Dock tiles, preserving the rest of the user's Dock.
 @MainActor
 enum DockPins {
     private static let domain = "com.apple.dock" as CFString
@@ -11,7 +11,7 @@ enum DockPins {
         let pins = try launchers.map { url -> Pin in
             guard let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
                   let id = info["CFBundleIdentifier"] as? String, id.hasPrefix(Launchers.idPrefix) else {
-                throw DorianError("Can’t pin \(url.lastPathComponent) because it isn’t a Dorian launcher.")
+                throw ChromeDockError("Can’t pin \(url.lastPathComponent) because it isn’t a Chrome Dock launcher.")
             }
             return Pin(id: id, url: url, label: url.deletingPathExtension().lastPathComponent)
         }
@@ -26,13 +26,13 @@ enum DockPins {
             if (current as NSArray).isEqual(updated as NSArray) { return }
             CFPreferencesSetAppValue(key, updated as CFArray, domain)
             guard CFPreferencesAppSynchronize(domain) else {
-                throw DorianError("macOS couldn’t save the Dock icons.")
+                throw ChromeDockError("macOS couldn’t save the Dock icons.")
             }
             try reload()
         }
         let current = try readTiles()
         guard (current as NSArray).isEqual(merge(current, pins: pins, removing: removed) as NSArray) else {
-            throw DorianError("The Dock didn’t keep the new icons. Click Update Dock Icons again.")
+            throw ChromeDockError("The Dock didn’t keep the new icons. Click Update Dock Icons again.")
         }
     }
 
@@ -58,7 +58,7 @@ enum DockPins {
     private static func readTiles() throws -> [[String: Any]] {
         CFPreferencesAppSynchronize(domain)
         guard let tiles = CFPreferencesCopyAppValue(key, domain) as? [[String: Any]] else {
-            throw DorianError("macOS hasn’t saved a Dock icon list. Use Show in Finder to find the launchers.")
+            throw ChromeDockError("macOS hasn’t saved a Dock icon list. Use Show in Finder to find the launchers.")
         }
         return tiles
     }
@@ -97,10 +97,10 @@ enum DockPins {
         defer { event.cancel() }
         if kill(dock.processIdentifier, SIGTERM) != 0 {
             if errno == ESRCH { return }
-            throw DorianError("macOS couldn’t reload the Dock.")
+            throw ChromeDockError("macOS couldn’t reload the Dock.")
         }
         guard stopped.wait(timeout: .now() + .seconds(2)) == .success else {
-            throw DorianError("The Dock is still reloading. Try Update Dock Icons again in a moment.")
+            throw ChromeDockError("The Dock is still reloading. Try Update Dock Icons again in a moment.")
         }
     }
 }

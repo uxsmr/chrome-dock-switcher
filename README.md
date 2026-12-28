@@ -1,134 +1,39 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="Dorian app icon">
+  <img src="Resources/AppIcon.png" width="128" height="128" alt="Chrome Dock app icon">
 </p>
 
-<h1 align="center">Dorian</h1>
+# Chrome Dock
 
-<p align="center">
-  <b>One Dock icon per Chrome profile.</b><br>
-  Click it and that profile's window comes to the front. No duplicate windows, no second Chrome.
-</p>
-
-<p align="center">
-  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black">
-  <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-arm64-black">
-  <img alt="Swift" src="https://img.shields.io/badge/Swift-native-black">
-  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-black">
-</p>
-
----
-
-If you keep work and personal life in separate Chrome profiles, you know the dance: find the right window, or open
-the Profiles menu and pick one. Shortcuts that start Chrome with `--profile-directory` always open a *new* window,
-and separate Chrome copies with their own `--user-data-dir` break sync and updates.
-
-Dorian gives each profile its own app in the Dock. Click it and Dorian presses that profile in Chrome's own
-**Profiles** menu, which is exactly what you'd do by hand. Chrome brings that profile's existing window to the front,
-and opens a window only if the profile has none. Chrome stays your normal, single install.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/setup-dark.png">
-    <img src="docs/setup-light.png" width="560" alt="The Dorian window listing three Chrome profiles with their Dock icons">
-  </picture>
-</p>
-
-## Features
-
-- **Focuses, doesn't duplicate.** Clicking a profile's icon brings its existing window forward.
-- **Automatic.** Dorian reads your profiles from Chrome; there's nothing to configure.
-- **Your icons.** Each icon is Chrome's icon from your own install, or an image you pick, with an overlay: a
-  coloured letter, a picture, or nothing. You choose the overlay's position and size.
-- **Full size in the Dock.** Icons follow Apple's icon grid, so macOS doesn't shrink them into a gray box.
-- **Any language.** Dorian finds the Profiles menu by its layout, not its title.
-- **Tiny and private.** Native Swift, no dependencies, no network access, no data collected.
+Give each Google Chrome profile its own icon in the Mac Dock. Click an icon to bring that profile’s existing window forward. If the profile has no window open, Chrome opens one.
 
 ## Install
 
-You need an Apple Silicon Mac with macOS 13 or later, and the Xcode Command Line Tools
-(`xcode-select --install`). Dorian is built from source on your Mac:
+[Download Chrome Dock for Mac](https://github.com/uxsmr/chrome-dock-switcher/releases/latest/download/Chrome-Dock-Setup.zip). Unzip the download, move **Chrome Dock.app** to Applications, and open it. Requires Google Chrome and macOS 13 or later. The download contains a universal build for Apple silicon and Intel Macs.
+
+Or install and open it with one command:
 
 ```sh
-git clone https://github.com/JohanBellander/Dorian.git
-cd Dorian
-./build.sh
+curl -fsSL https://raw.githubusercontent.com/uxsmr/chrome-dock-switcher/main/install.sh | bash
 ```
 
-This builds `Dorian.app` and installs it in `~/Applications`.
+The public build uses ad-hoc signing. macOS may ask you to approve the app’s first launch.
 
-## Set up
+## Choose profiles
 
-1. Open **Dorian** from `~/Applications`.
-2. Click **Open Accessibility Settings…**. Drag Dorian’s icon from the guide into the list and turn on its switch.
-   If Dorian is already listed, turn it on there. Use **Use System Prompt…** if you need macOS to show its permission prompt.
-3. With Chrome running, Dorian lists your profiles. Pick the ones you want and click **Create Dock Icons**. The selected
-   icons are pinned directly to the Dock; you can rearrange them there.
+1. In Chrome Dock, click **Open Accessibility Settings…**.
+2. Drag the Chrome Dock icon from the guide into the list and turn on its switch. If Chrome Dock is already in the list, turn it on there. Use **Use System Prompt…** if you need macOS to show its permission prompt.
+3. With Chrome open, select the profiles you want and click **Create Dock Icons**. Chrome Dock pins the icons automatically. Rearrange them in the Dock if you wish.
 
-### Customise the icons
-
-<p align="center">
-  <img src="docs/launchers.png" width="640" alt="Example Dock icons with letter and picture overlays">
-</p>
-
-- **Icon → Overlay:** a coloured letter (the default), a **Picture…** you choose, or **None**.
-- **Icon → Background:** Chrome's icon (the default), or an **Image…** you choose.
-- **Overlay…** sets the position (a corner or the center) and size for all icons, with a live preview.
-
-Click **Update Dock Icons** to apply changes. Dorian can't use Chrome's own profile pictures, because macOS doesn't let
-other apps read Chrome's data. Use **Picture…** for that.
-
-### When your profiles change
-
-Open Dorian and click **Update Dock Icons**: new profiles get an icon, and icons for removed profiles are deleted.
-Profiles you switched off stay off. Dorian only ever deletes apps it created, and only after it has read Chrome's
-Profiles menu, so nothing is removed while Chrome is closed.
+To add a new profile, create it in Chrome and click **Update Dock Icons** in Chrome Dock. Uncheck a profile and apply again to remove its icon. Use the **Icon** menu to customize a launcher’s picture or badge.
 
 ## How it works
 
-```
-Dock icon ──dorian://switch?profile=Work──▶ Dorian ──Accessibility──▶ Chrome ▸ Profiles ▸ Work
-```
+The app uses one Accessibility grant to read and press entries in Chrome’s **Profiles** menu. Each Dock icon is a small launcher that sends the profile name to Chrome Dock. Profile settings and optional custom artwork stay on your Mac.
 
-- A Dock icon is a tiny app (under 300 KB, mostly its icon) that opens a `dorian://` link and quits. It needs no permissions.
-- Dorian starts Chrome if it isn't running, presses the profile in the Profiles menu, and quits again.
-- Errors are shown in a dialog and written to `~/Library/Logs/Dorian.log`.
+## Build from source
 
-## Troubleshooting
+Run `./build.sh` with Apple’s Command Line Tools installed to create `build/Chrome Dock.app`. Run `./package.sh` to build the universal release ZIP and checksum in `dist/`.
 
-**Dorian is on in the Accessibility list but still asks for access.** You probably added it with "+". That creates
-an entry by file path, but macOS checks Dorian by its bundle ID. Remove the entry with "–", quit and reopen System
-Settings, then click **Use System Prompt…** in Dorian and switch on the entry that appears.
+## Credits
 
-**Access is lost after rebuilding.** Without a certificate, `build.sh` signs ad-hoc, and macOS ties the approval to
-that exact build. Rebuilding unchanged code keeps it; after a change, `build.sh` clears the old approval and you grant
-access again. To keep it across rebuilds, sign with a certificate: a free Apple ID in Xcode → Settings → Accounts
-gives you an "Apple Development" certificate, which `build.sh` finds on its own.
-
-**The new version doesn't show.** If Dorian was open while you rebuilt, it still runs the old code. Quit it (⌘Q)
-and open it again; `build.sh` reminds you.
-
-**"Couldn't find Chrome's Profiles menu".** If a future Chrome changes the menu, tell Dorian its title:
-`defaults write io.github.johanbellander.dorian ProfilesMenuTitle "Profiles"`, and please open an issue.
-
-Two profiles whose names differ only in `/` or `:` would share an app name. Dorian marks them and asks you to rename
-one in Chrome.
-
-## Build options
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `DORIAN_BUNDLE_ID` | `io.github.johanbellander.dorian` | Bundle ID of Dorian; Dock icons use `<id>.launcher.<profile>` |
-| `SIGN_IDENTITY` | first "Apple Development" identity, else ad-hoc | Code-signing identity |
-| `DEST` | `~/Applications` | Where `Dorian.app` is installed |
-
-The app icon is `Resources/AppIcon.svg`; `build.sh` turns it into `AppIcon.icns`.
-
-## Contributing
-
-Issues and pull requests are welcome. When reporting a bug, please include your macOS and Chrome versions and the
-relevant lines from `~/Library/Logs/Dorian.log`. Run `./test.sh` before opening a pull request; CI runs it too. [`AGENTS.md`](AGENTS.md) describes the design and the pitfalls.
-
-## License
-
-[MIT](LICENSE). Google Chrome is a trademark of Google LLC. Dorian is an independent project, not affiliated with or
-endorsed by Google, and ships no Google artwork.
+Chrome Dock is based on [Dorian by Johan Bellander](https://github.com/JohanBellander/Dorian). The [MIT license](LICENSE) includes the upstream copyright.

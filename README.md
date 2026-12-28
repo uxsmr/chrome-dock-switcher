@@ -20,9 +20,10 @@ The public build uses ad-hoc signing. macOS may ask you to approve the app’s f
 
 ## Choose profiles
 
-1. In Chrome Dock, click **Open System Settings…**.
-2. Follow the guide to add Chrome Dock, then turn on its switch. If Chrome Dock is already listed, turn it on there. macOS may ask you to authenticate.
-3. With Chrome open, select the profiles you want and click **Create Dock Icons**. Chrome Dock pins the icons automatically. Rearrange them in the Dock if you wish.
+- On macOS 27.3 or later, click **Request Access…**. In Settings, click **+** and select Chrome Dock under **Recently Requested**. If it’s missing, use **Choose App…**. Choose **Google Chrome** and set its access to **At Any Time**.
+- On earlier versions, click **Open System Settings…**, follow the drag guide and turn on Chrome Dock’s switch.
+
+With Chrome open, select the profiles you want and click **Create Dock Icons**. Chrome Dock pins the icons automatically. Rearrange them in the Dock if you wish.
 
 To add a new profile, create it in Chrome and click **Update Dock Icons** in Chrome Dock. Uncheck a profile and apply again to remove its icon.
 

@@ -2,7 +2,6 @@
 // button that creates, refreshes and removes the Dock launchers.
 
 import AppKit
-import ApplicationServices
 import ServiceManagement
 import SwiftUI
 
@@ -19,7 +18,7 @@ final class SetupModel: ObservableObject {
         let problem: String?
     }
 
-    @Published var trusted = AXIsProcessTrusted()
+    @Published var trusted = AccessibilityGuide.canControlChrome
     @Published var chromeRunning = Chrome.running != nil
     /// Empty unless the Profiles menu was read successfully just now, so a failed
     /// read can never make installed launchers look stale and get them removed.
@@ -97,7 +96,7 @@ final class SetupModel: ObservableObject {
     /// Profiles in Chrome's menu order, plus launchers whose profile is gone.
     @discardableResult
     func refresh(rebuildIcons: Bool = true) -> Bool {
-        let approved = AXIsProcessTrusted()
+        let approved = AccessibilityGuide.canControlChrome
         if trusted != approved { trusted = approved }
         let startup = LoginStartup.status
         if loginStatus != startup { loginStatus = startup }
@@ -379,18 +378,26 @@ struct SetupView: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Chrome Dock needs Accessibility access").font(.headline)
-                    Text("Enable Chrome Dock in \(AccessibilityGuide.paneName). macOS may ask you to authenticate.")
+                    Text("Chrome Dock needs permission to control Google Chrome").font(.headline)
+                    Text(accessibilityInstructions)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
-            Button("Open System Settings…", action: model.openAccessibilitySettings)
+            Button(AccessibilityGuide.usesSystemPicker ? "Request Access…" : "Open System Settings…",
+                   action: model.openAccessibilitySettings)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.yellow.opacity(0.12)))
+    }
+
+    private var accessibilityInstructions: String {
+        if AccessibilityGuide.usesSystemPicker {
+            return "In \(AccessibilityGuide.paneName), click + and select Chrome Dock under Recently Requested. Use Choose App… if it’s missing. Choose Google Chrome and set its access to At Any Time."
+        }
+        return "Enable Chrome Dock in \(AccessibilityGuide.paneName). macOS may ask you to authenticate."
     }
 
     private func choice(_ title: String, _ selected: Bool, action: @escaping () -> Void) -> some View {

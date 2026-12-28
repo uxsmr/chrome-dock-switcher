@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             log("ERROR: ignored URL \(event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue ?? "?")")
             return
         }
-        guard AXIsProcessTrusted() else {
+        guard AccessibilityGuide.canControlChrome else {
             if model?.keepsSetupInBackground != true {
                 log("Not trusted for Accessibility; showing setup")
                 showWindow()

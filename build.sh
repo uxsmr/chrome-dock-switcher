@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-version=1.2.0
+version=1.2.1
 bundle_id=io.github.uxsmr.chromedock
 identity=${SIGN_IDENTITY:--}
 architecture=$(uname -m)

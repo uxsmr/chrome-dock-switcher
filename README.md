@@ -2,9 +2,39 @@
 
 Pin the Chrome profiles you use to the macOS Dock. Each selected profile gets a colored icon. Click its icon to bring an existing window forward, or open the profile when it has no window.
 
-## Install and choose profiles
+## Download and setup
 
-Requires macOS 13 or later, Google Chrome in `/Applications`, and Swift 5.9 or later from Apple's Command Line Tools or Xcode. If the tools are missing, run `xcode-select --install` first.
+[Download Chrome Dock Setup for Mac](https://github.com/uxsmr/chrome-dock-switcher/releases/latest/download/Chrome-Dock-Setup.zip). Unzip it and open **Chrome Dock Setup**. It runs on Apple silicon and Intel Macs with macOS 13 or later and Google Chrome in `/Applications`.
+
+Or install and open the same app with one command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/uxsmr/chrome-dock-switcher/main/install.sh | bash
+```
+
+This puts **Chrome Dock Setup.app** in `~/Applications`. The app is ad-hoc signed and distributed without Apple notarization.
+
+1. Check the profiles you want and click **Apply to Dock**.
+2. On first setup, click **Accessibility Settings** and enable **Chrome Dock Switcher**. If the helper is missing from the list, use **+** and add `~/Applications/Chrome Dock Switcher.app`.
+
+The app remembers your selection. Drag the icons into the order you want.
+
+## Add or remove a profile
+
+If the profile is new, create it from Chrome’s profile menu first. Then open **Chrome Dock Setup**, click **Refresh**, check or uncheck the profile, and click **Apply to Dock**. Your Accessibility grant stays in place when you change the selection.
+
+If macOS blocks profile discovery, click **Manual Entry**. In each Chrome profile you want to pin, open `chrome://version` and look at **Profile Path**. Enter its last folder name and the exact profile name, one per line:
+
+```text
+Default=Work
+Profile 2=Personal
+```
+
+If two profiles share a display name, rename one in Chrome so the switcher can tell their windows apart.
+
+## Build from source or use the terminal
+
+Building from source requires Swift 5.9 or later from Apple’s Command Line Tools or Xcode. If the tools are missing, run `xcode-select --install`.
 
 ```sh
 git clone https://github.com/uxsmr/chrome-dock-switcher.git
@@ -12,44 +42,24 @@ cd chrome-dock-switcher
 ./setup.sh
 ```
 
-Setup numbers the Chrome profiles and marks any already selected. Enter the complete set of numbers you want in your Dock, such as `1,3`. Use `all` for every profile, `none` to remove every profile icon, or press Return to leave your selection as is. Setup puts the launchers in `~/Applications/Chrome Dock Profiles` and refreshes the Dock when the pins change. Drag the icons into the order you want.
-
-On first setup, enable **Chrome Dock Switcher** in **System Settings → Privacy & Security → Accessibility**. On macOS versions that call this pane **Device Control and Data Access**, use that pane. If the helper is missing from the list, use **+** and add `~/Applications/Chrome Dock Switcher.app`. Then click a profile icon.
-
-## Add or remove a profile
-
-1. To add a brand-new profile, create it from Chrome's profile menu first.
-2. Run `./setup.sh` again from this repo.
-3. Enter every profile you want to keep, including the new one. For example, if Work and Personal are `1,3` and the new profile is `4`, enter `1,3,4`.
-
-You can also select by Chrome's directory IDs:
+Follow the numbered profile list. Enter the complete set of numbers you want in your Dock, such as `1,3`. Use `all` for every profile, `none` to remove every icon, or press Return to leave your selection as is. You can also use Chrome’s directory IDs:
 
 ```sh
 ./setup.sh --list
 ./setup.sh --profiles 'Default,Profile 2'
 ```
 
-Rerunning setup updates the selection without rebuilding the Accessibility helper. Use `--no-pin` if you want to drag the generated apps into the Dock yourself.
-
-### If macOS blocks profile discovery
-
-In each Chrome profile you want to pin, open `chrome://version` and look at **Profile Path**. Use its last folder name, such as `Default` or `Profile 2`, and the profile name shown in Chrome:
-
-```sh
-./setup.sh --manual 'Default=Work' --manual 'Profile 2=Personal'
-```
-
-Supply the manual entries again when changing this selection. Setup uses their directory IDs and display names without reading Chrome's profile list. If two profiles share a display name, rename one in Chrome so the switcher can tell their windows apart.
+Run `./package.sh` to build the universal setup app and its ZIP in `dist/`.
 
 ## Try it with disposable profiles
 
-Quit Chrome first so the demo can start in a separate data directory. It uses a mock Keychain and its own Work and Personal profiles.
+Quit Chrome first so the demo can start in a separate data directory. It uses its own Work and Personal profiles and Chrome’s mock Keychain.
 
 ```sh
 ./setup.sh --demo --profiles all
 ```
 
-Enable **Chrome Dock Switcher Demo** in Accessibility, then click the two demo icons. Remove the demo with `./setup.sh --demo --uninstall`.
+Enable **Chrome Dock Switcher Demo** in Accessibility, then try the two icons. Use `./setup.sh --demo --uninstall` to remove the demo.
 
 ## How switching works
 
@@ -57,21 +67,10 @@ Each Dock icon is a small Swift app. The launchers pass profile IDs through a pr
 
 The helper remembers windows it has seen, including windows moved to another Space. If macOS hides a fullscreen or off-Space window before the helper has seen it, a click can open another window. When a closed profile reopens, Chrome decides whether to restore its tabs.
 
-Setup reads the profile list from Chrome's Local State. The helper uses window titles and the profile directory ID. It does not read tabs, history, cookies, passwords, or Keychain items. Regular Chrome still uses its usual data directory and Keychain behavior.
+Setup reads the profile list from Chrome’s Local State. The helper uses window titles and the profile directory ID. Regular Chrome still uses its usual data directory and Keychain behavior.
 
 The Dock icon idea came from [wintercodestudio/chrome-profile-dock](https://github.com/wintercodestudio/chrome-profile-dock). This implementation uses Swift and a persistent helper.
 
-## Update or uninstall
+## Remove
 
-```sh
-git pull
-./setup.sh --update
-```
-
-A rebuilt helper may need to be removed and re-added in Accessibility. To remove the installed apps and their Dock pins:
-
-```sh
-./setup.sh --uninstall
-```
-
-Uninstall leaves Chrome profile data in place.
+To remove the icons, uncheck every profile in **Chrome Dock Setup** and click **Apply to Dock**. To remove the helper and the launchers too, run `./setup.sh --uninstall` from the source checkout. Uninstall leaves Chrome profiles in place.

@@ -21,6 +21,7 @@ With no selection option, setup lists Chrome profiles and asks which ones to pin
 struct Options {
     var demo = false
     var list = false
+    var listJSON = false
     var pin = true
     var uninstall = false
     var update = false
@@ -35,6 +36,7 @@ struct Options {
             switch argument {
             case "--demo": demo = true
             case "--list": list = true
+            case "--list-json": listJSON = true
             case "--no-pin": pin = false
             case "--uninstall": uninstall = true
             case "--update": update = true
@@ -174,6 +176,11 @@ func setup(_ options: Options) throws {
     let profiles = try inventory(at: installation, manual: options.manual)
     guard !profiles.isEmpty else { throw SetupError("No Chrome profiles found.") }
     let prior = Set((try? installation.readConfiguration().profiles.map(\.directory)) ?? [])
+    if options.listJSON {
+        let listing = ProfileInventory(profiles: profiles, selected: prior)
+        print(String(decoding: try JSONEncoder().encode(listing), as: UTF8.self))
+        return
+    }
     if options.list {
         show(profiles, selected: prior)
         return

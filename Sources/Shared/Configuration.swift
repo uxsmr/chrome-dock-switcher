@@ -19,6 +19,16 @@ public struct Profile: Codable, Equatable {
     }
 }
 
+public struct ProfileInventory: Codable {
+    public let profiles: [Profile]
+    public let selected: Set<String>
+
+    public init(profiles: [Profile], selected: Set<String>) {
+        self.profiles = profiles
+        self.selected = selected
+    }
+}
+
 public struct Configuration: Codable {
     public let profiles: [Profile]
     public let knownProfileCount: Int

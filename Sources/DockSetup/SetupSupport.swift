@@ -152,13 +152,46 @@ struct DockProfile {
 func updateDock(_ selected: [DockProfile], prefix: String, pin: Bool) throws {
     let domain = "com.apple.dock" as CFString
     let key = "persistent-apps" as CFString
-    CFPreferencesAppSynchronize(domain)
-    guard let current = CFPreferencesCopyAppValue(key, domain) as? [[String: Any]] else {
-        if pin && !selected.isEmpty {
-            print("The Dock has no saved pin list yet. Drag the selected launchers from Finder into the Dock.")
+    for _ in 0..<3 {
+        CFPreferencesAppSynchronize(domain)
+        guard let current = CFPreferencesCopyAppValue(key, domain) as? [[String: Any]] else {
+            if pin && !selected.isEmpty {
+                print("The Dock has no saved pin list yet. Drag the selected launchers from Finder into the Dock.")
+            }
+            return
         }
+        let result = dockTiles(current, selected: selected, prefix: prefix, pin: pin)
+        guard !(current as NSArray).isEqual(result as NSArray) else { return }
+        CFPreferencesSetAppValue(key, result as CFArray, domain)
+        guard CFPreferencesAppSynchronize(domain) else { throw SetupError("macOS did not save the Dock changes.") }
+        try restartDock()
+    }
+    CFPreferencesAppSynchronize(domain)
+    if let current = CFPreferencesCopyAppValue(key, domain) as? [[String: Any]],
+       (current as NSArray).isEqual(dockTiles(current, selected: selected, prefix: prefix, pin: pin) as NSArray) {
         return
     }
+    throw SetupError("The Dock did not keep the new pins. Click Apply to Dock again.")
+}
+
+private func restartDock() throws {
+    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
+    // Dock can save its old pins during shutdown. Wait for it to exit before verifying the write.
+    let finished = DispatchSemaphore(value: 0)
+    let exit = DispatchSource.makeProcessSource(identifier: dock.processIdentifier, eventMask: .exit, queue: .global())
+    exit.setEventHandler { finished.signal() }
+    exit.resume()
+    defer { exit.cancel() }
+    if kill(dock.processIdentifier, SIGTERM) != 0 {
+        if errno == ESRCH { return }
+        throw SetupError("macOS did not reload the Dock.")
+    }
+    guard finished.wait(timeout: .now() + .seconds(2)) == .success else {
+        throw SetupError("The Dock is still reloading. Try again in a moment.")
+    }
+}
+
+private func dockTiles(_ current: [[String: Any]], selected: [DockProfile], prefix: String, pin: Bool) -> [[String: Any]] {
     var remaining = Dictionary(uniqueKeysWithValues: selected.map { ($0.identifier, $0) })
     var result: [[String: Any]] = []
 
@@ -171,7 +204,7 @@ func updateDock(_ selected: [DockProfile], prefix: String, pin: Bool) throws {
         }
         guard let desired = remaining.removeValue(forKey: id) else { continue }
         let url = (data["file-data"] as? [String: Any])?["_CFURLString"] as? String
-        if url == desired.app.absoluteString, data["file-label"] as? String == desired.profile.name {
+        if url.flatMap(URL.init(string:))?.path == desired.app.path, data["file-label"] as? String == desired.profile.name {
             result.append(tile)
         } else {
             result.append(dockTile(desired, guid: tile["GUID"] as? Int))
@@ -180,12 +213,7 @@ func updateDock(_ selected: [DockProfile], prefix: String, pin: Bool) throws {
     if pin {
         result += selected.filter { remaining[$0.identifier] != nil }.map { dockTile($0) }
     }
-    guard !(current as NSArray).isEqual(result as NSArray) else { return }
-    CFPreferencesSetAppValue(key, result as CFArray, domain)
-    guard CFPreferencesAppSynchronize(domain) else { throw SetupError("macOS did not save the Dock changes.") }
-    if let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first {
-        kill(dock.processIdentifier, SIGTERM)
-    }
+    return result
 }
 
 private func dockTile(_ desired: DockProfile, guid: Int? = nil) -> [String: Any] {

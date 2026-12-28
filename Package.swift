@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "Shared"),
         .executableTarget(name: "DockSetup", dependencies: ["Shared"]),
+        .executableTarget(name: "DockSetupUI", dependencies: ["Shared"]),
         .executableTarget(name: "DockHelper", dependencies: ["Shared"]),
         .executableTarget(name: "DockLauncher", dependencies: ["Shared"]),
     ]

@@ -31,6 +31,7 @@ final class SetupModel: ObservableObject {
     @Published var working = false
     @Published var showingOverlay = false
     private var timer: Timer?
+    private let accessibilityGuide = AccessibilityGuide()
 
     /// Profiles the user switched off. Everything else in Chrome is on, so new
     /// profiles get an icon on the next update and a switched-off one stays off.
@@ -63,6 +64,7 @@ final class SetupModel: ObservableObject {
     /// Profiles in Chrome's menu order, plus launchers whose profile is gone.
     func refresh() {
         trusted = AXIsProcessTrusted()
+        accessibilityGuide.refresh(approved: trusted)
         let chrome = Chrome.running
         chromeRunning = chrome != nil
         guard trusted, let menu = chrome.flatMap(Chrome.profilesMenu) else {
@@ -98,12 +100,12 @@ final class SetupModel: ObservableObject {
         self.rows = rows
     }
 
-    func requestAccess() {
+    func openAccessibilitySettings() { accessibilityGuide.open() }
+
+    func requestAccessibilityPrompt() {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        openAccessibilitySettings()
     }
 
     func startChrome() {
@@ -166,15 +168,16 @@ final class SetupModel: ObservableObject {
     func apply() {
         working = true
         defer { working = false; refresh() }
-        var created: [URL] = [], removed = 0, errors: [String] = []
+        var created: [URL] = [], removed: [String: URL] = [:], errors: [String] = []
         let actionable = rows.filter { $0.problem == nil }
         // Removals first: a renamed profile ("A/B" → "A-B") can map to the same
         // app path, and must not have its new launcher removed as the stale one.
         for row in actionable where !isSelected(row) {
             guard let url = row.installed else { continue }
+            guard let id = Launchers.bundleID(at: url) else { continue }
             do {
                 try Launchers.remove(url)
-                removed += 1
+                removed[id] = url
             } catch {
                 log("ERROR: \(error.localizedDescription)")
                 errors.append(error.localizedDescription)
@@ -189,12 +192,17 @@ final class SetupModel: ObservableObject {
             }
         }
         var lines: [String] = []
-        if !created.isEmpty {
-            lines.append("\(created.count) Dock icon\(created.count == 1 ? "" : "s") ready. Drag them from Finder to the Dock.")
+        do {
+            try DockPins.update(adding: created, removing: removed)
+            if !created.isEmpty {
+                lines.append("\(created.count) profile icon\(created.count == 1 ? "" : "s") pinned to the Dock.")
+            }
+            if !removed.isEmpty { lines.append("\(removed.count) removed.") }
+        } catch {
+            log("ERROR: \(error.localizedDescription)")
+            errors.append(error.localizedDescription)
         }
-        if removed > 0 { lines.append("\(removed) removed.") }
         status = (lines + errors).joined(separator: "\n")
-        if !created.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(created) }
     }
 }
 
@@ -214,9 +222,7 @@ struct SetupView: View {
             }
 
             if !model.trusted {
-                notice("Dorian needs Accessibility access to press Chrome's Profiles menu.",
-                       detail: "Turn Dorian on in the list that opens. Don't add it with “+”: that entry won't work.",
-                       button: "Grant Access…", action: model.requestAccess)
+                accessibilityNotice
             } else if !model.chromeRunning {
                 notice("Start Chrome to see its profiles.", detail: nil, button: "Start Chrome", action: model.startChrome)
             } else if model.rows.isEmpty {
@@ -277,6 +283,29 @@ struct SetupView: View {
         .padding(20)
         .frame(width: 480)
         .sheet(isPresented: $model.showingOverlay) { OverlaySettings(model: model) }
+    }
+
+    private var accessibilityNotice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                DorianDragIcon().frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Accessibility access is off").font(.headline)
+                    Text("Open Accessibility Settings, drag Dorian’s icon into the list, then turn on Dorian. If it’s already listed, just turn it on.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack {
+                Button("Open Accessibility Settings…", action: model.openAccessibilitySettings)
+                Spacer()
+                Button("Use System Prompt…", action: model.requestAccessibilityPrompt)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.yellow.opacity(0.12)))
     }
 
     private func choice(_ title: String, _ selected: Bool, action: @escaping () -> Void) -> some View {

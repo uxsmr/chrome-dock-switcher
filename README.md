@@ -59,10 +59,10 @@ This builds `Dorian.app` and installs it in `~/Applications`.
 ## Set up
 
 1. Open **Dorian** from `~/Applications`.
-2. Click **Grant Access…** and switch Dorian on under System Settings → Privacy & Security → Accessibility.
-   Only Dorian needs this; the Dock icons don't. (Don't add it with "+", see [Troubleshooting](#troubleshooting).)
-3. With Chrome running, Dorian lists your profiles. Pick the ones you want and click **Create Dock Icons**.
-4. Drag the new `Chrome - <Profile>` apps from the Finder window that opens to your Dock.
+2. Click **Open Accessibility Settings…**. Drag Dorian’s icon from the guide into the list and turn on its switch.
+   If Dorian is already listed, turn it on there. Use **Use System Prompt…** if you need macOS to show its permission prompt.
+3. With Chrome running, Dorian lists your profiles. Pick the ones you want and click **Create Dock Icons**. The selected
+   icons are pinned directly to the Dock; you can rearrange them there.
 
 ### Customise the icons
 
@@ -97,7 +97,7 @@ Dock icon ──dorian://switch?profile=Work──▶ Dorian ──Accessibility
 
 **Dorian is on in the Accessibility list but still asks for access.** You probably added it with "+". That creates
 an entry by file path, but macOS checks Dorian by its bundle ID. Remove the entry with "–", quit and reopen System
-Settings, then click **Grant Access…** in Dorian and switch on the entry that appears.
+Settings, then click **Use System Prompt…** in Dorian and switch on the entry that appears.
 
 **Access is lost after rebuilding.** Without a certificate, `build.sh` signs ad-hoc, and macOS ties the approval to
 that exact build. Rebuilding unchanged code keeps it; after a change, `build.sh` clears the old approval and you grant

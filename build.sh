@@ -86,7 +86,7 @@ if [[ -n "$old_hash" && "$old_hash" != "$new_hash" && ( "$IDENTITY" == "-" || "$
   # certificate-signed build keeps its approval across rebuilds.
   tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
   echo
-  echo "Open Dorian and click \"Grant Access…\" to approve Accessibility."
+  echo "Open Accessibility Settings in Dorian to approve the rebuilt app."
   echo "(The signature changed, so any earlier approval was reset.)"
 fi
 if [[ "$old_hash" != "$new_hash" ]] && pgrep -qf "^$installed/Contents/MacOS/Dorian"; then

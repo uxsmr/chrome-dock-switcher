@@ -27,6 +27,11 @@ enum Launchers {
         return result
     }
 
+    static func bundleID(at url: URL) -> String? {
+        let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
+        return info?["CFBundleIdentifier"] as? String
+    }
+
     /// Readable ASCII slug plus a hash of the exact name, so different names
     /// ("A/B" and "A-B", "Work" and "Work!") never share a bundle ID or icon file.
     static func key(_ name: String) -> String {
